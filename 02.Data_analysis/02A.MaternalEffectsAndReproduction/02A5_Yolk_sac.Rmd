@@ -1,6 +1,6 @@
 ---
 title: '02A. Maternal Effects and Reproduction: Yolk sac'
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -31,25 +31,23 @@ library(ggeffects) # partial effect plots
 library(car) # running Anova on model 
 library(emmeans) # post-hoc analysis  
 library(MuMIn) # model comparisons
-library(lme4)  #blups
 library(patchwork) #aligning plots
 ``` 
 
 # Import data
 
-```{r message=FALSE, warning=FALSE}
-setwd("C:/Users/elliott/OneDrive/jc527762/PhD dissertation/Data/Chapter3_Heritability_ARCHIVED")
-yolk <- read_csv("import_data/YolkSac.csv") |> 
+```{r loading_libraries, message=FALSE, warning=FALSE}
+yolk <- read_csv("../../import_data/YolkSac.csv") |> 
   mutate(across(1:14, factor))
 
-egg <- read_csv("import_data/egg_size_data_2022_2023.csv") |> 
+egg <- read_csv("../../import_data/egg_size_data_2022_2023.csv") |> 
   mutate(across(1:14,factor))  |> 
   select(!c(NOTES,...18, IMAGE))   
 
-reprod.data <- read_csv("import_data/clutch_data_2022_2023.csv") |> 
+reprod.data <- read_csv("../../import_data/clutch_data_2022_2023.csv") |> 
   mutate(across(c(1:7,16,23), factor)) 
 
-m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |> 
+m2.5 <- read_csv("../../import_data/2-5_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -59,7 +57,7 @@ m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-adult <- read_csv("import_data/adult_size_2022_2023.csv") |> 
+adult <- read_csv("../../import_data/adult_size_2022_2023.csv") |> 
   mutate(across(1:3,factor), 
          MALE = FISH_ID, 
          FEMALE = FISH_ID, 
@@ -153,7 +151,8 @@ yolk_df_all <- yolk |>
          MASS_MIDPOINT = (MASS_MALE+MASS_FEMALE)/2) |> 
   mutate(SL_MIDPOINT =coalesce(SL_MIDPOINT, SL_MALE), 
          MASS_MIDPOINT =coalesce(MASS_MIDPOINT, MASS_MALE)) |> 
-  drop_na(YOLK_SAC)
+  drop_na(YOLK_SAC) |> 
+  inner_join(select(egg_df, c("CLUTCH_NUMBER", "MEDIAN_EGG_SIZE")), by ="CLUTCH_NUMBER")
 
 yolk_df <- yolk_df_all |>
   drop_na(YOLK_SAC) |>
@@ -219,26 +218,36 @@ write.csv(sample_size_yolksac, "../../sample_size_yolksac.csv")
 ```{r}
 modelNULL <- glmmTMB(YOLK_SAC ~ 1, 
                   family=gaussian(),
+                  REML =TRUE,
                   data =yolk_df_all)
 
 model1 <- glmmTMB(YOLK_SAC ~ (1|CLUTCH_ORDER), 
                   family=gaussian(),
+                  REML =TRUE,
                   data = yolk_df_all)
 
 model2 <- glmmTMB(YOLK_SAC ~ (1|POPULATION), 
                   family=gaussian(),
+                  REML =TRUE,
                   data = yolk_df_all)  
 
 model3 <- glmmTMB(YOLK_SAC ~ (1|FEMALE), 
                   family=gaussian(),
+                  REML =TRUE,
                   data = yolk_df_all)
 
-model4 <- glmmTMB(YOLK_SAC ~ (1|FEMALE) + (1|POPULATION), 
+model4 <- glmmTMB(YOLK_SAC ~ (1|FEMALE/CLUTCH_NUMBER), 
                   family=gaussian(),
+                  REML =TRUE,
                   data = yolk_df_all)
 
-AIC(modelNULL, model1, model2, model3, model4, k=3) 
-BIC(modelNULL, model1, model2, model3, model4)
+model5 <- glmmTMB(YOLK_SAC ~ (1|FEMALE) + (1|POPULATION), 
+                  family=gaussian(),
+                  REML =TRUE,
+                  data = yolk_df_all)
+
+AIC(modelNULL, model1, model2, model3, model4, model5, k=2) 
+BIC(modelNULL, model1, model2, model3, model4, model5)
 ```
 
 # Fit fixed factors
@@ -246,39 +255,66 @@ BIC(modelNULL, model1, model2, model3, model4)
 ## Main hypothesis
 
 ```{r}
-model1a <- glmmTMB(YOLK_SAC ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE), 
+model1a <- glmmTMB(YOLK_SAC ~ 1+ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE/CLUTCH_NUMBER), 
                     family=gaussian(), 
+                    REML =FALSE,
                     data=yolk_df_all)
 ```
 
 ## Alternative hypothesis
 
 ```{r}
-model1b <- glmmTMB(YOLK_SAC ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) + (1|FEMALE),                     family=gaussian(), 
+model1b <- glmmTMB(YOLK_SAC ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(MEDIAN_EGG_SIZE, center =TRUE) + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) + (1|FEMALE/CLUTCH_NUMBER),                     
+                   family=gaussian(),
+                   REML =FALSE,
+                    data=yolk_df_all)
+
+model1c <- glmmTMB(YOLK_SAC ~ 1+ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(MEDIAN_EGG_SIZE, center =TRUE) + (1|FEMALE/CLUTCH_NUMBER), 
+                    family=gaussian(), 
+                    REML =FALSE,
+                    data=yolk_df_all)
+
+model1d <- glmmTMB(YOLK_SAC ~ 1+ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE/CLUTCH_NUMBER), 
+                    family=gaussian(), 
+                    dispformula =~TEMPERATURE,
+                    REML =FALSE,
                     data=yolk_df_all)
 ```
+
 
 ## Model selection
 
 ```{r}
-AIC(model1a, model1b, k=5) 
+AIC(model1a, model1b, model1c, model1d, k=2) 
+BIC(model1a, model1b, model1c, model1d)
 ``` 
+
+# Final Model 
+
+```{r}
+model1d <- glmmTMB(YOLK_SAC ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE/CLUTCH_NUMBER), 
+                    family=gaussian(), 
+                    dispformula =~TEMPERATURE,
+                    REML =TRUE,
+                    data=yolk_df_all)
+```
+
 
 # Model validation {.tabset}
 
 ## DHARMa
 
 ```{r}
-model1b |> 
+model1d |> 
   simulateResiduals(plot=TRUE)  
 
-model1b |> testResiduals(plot=T) 
+model1d |> testResiduals(plot=T) 
 ``` 
 
 ## performance 
 
-```{r}
-check_model(model1b, detrend=FALSE)
+```{r fig.height=12, fig.width=8}
+check_model(model1d, detrend=FALSE)
 ```
 
 ## {-} 
@@ -286,17 +322,14 @@ check_model(model1b, detrend=FALSE)
 # Partial effect plots
 
 ```{r}
-model1b |> ggemmeans(~MASS_FEMALE) |> 
-  plot(add.data =TRUE) 
+model1d |> ggemmeans(~MASS_FEMALE) |> 
+  plot() 
 
-model1b |> ggemmeans(~TEMPERATURE) |> 
-  plot(add.data =FALSE)
+model1d |> ggemmeans(~TEMPERATURE) |> 
+  plot()
 
-model1b |> ggemmeans(~DAYS_IN_TREATMENT) |> 
-  plot(add.data =TRUE) 
-
-model1b |> ggemmeans(~MASS_FEMALE|TEMPERATURE) |> 
-  plot(add.data =TRUE)
+model1d |> ggemmeans(~MASS_FEMALE|TEMPERATURE) |> 
+  plot()
 ``` 
 
 # Model investigation {.tabset}
@@ -304,25 +337,25 @@ model1b |> ggemmeans(~MASS_FEMALE|TEMPERATURE) |>
 ## Summary
 
 ```{r}
-model1b |> summary()
+model1d |> summary()
 ```
 
 ## Anova
 
 ```{r}
-model1b |> Anova()
+model1d |> Anova()
 ```
 
 ## Confint
 
 ```{r}
-model1b |> confint()
+model1d |> confint()
 ```
 
 ## r-squared
 
 ```{r}
-model1b |> r2_nakagawa()
+model1d |> r2_nakagawa()
 ```
 
 ## {-}
@@ -330,25 +363,29 @@ model1b |> r2_nakagawa()
 # Post-hoc analysis 
 
 ```{r}
-model1b |> emmeans(~TEMPERATURE, type ="response")
-model1b |> emmeans(~TEMPERATURE, type ="response") |> pairs() |> summary()  
+model1d |> emmeans(~TEMPERATURE, type ="response")
+model1d |> emmeans(~TEMPERATURE, type ="response") |> pairs() |> summary()  
 
-yolk.emmeans.df <- model1b |> emmeans(~TEMPERATURE, type ="response") |> as.data.frame()
+yolk.emmeans.df <- model1d |> emmeans(~TEMPERATURE, type ="response") |> as.data.frame()
+```
+
+
+```{r eval=FALSE}
 save(yolk.emmeans.df, file="Figure_files/yolk.emmeans.RData")
 ```
 
 # Summary figure 
 
-```{r warning=FALSE}
+```{r warning=FALSE, echo=FALSE}
 yolk_df_all <- yolk_df_all |> drop_na(YOLK_SAC, MASS_FEMALE)
-egg.emm <- emmeans(model1b, ~ MASS_FEMALE*TEMPERATURE, 
+egg.emm <- emmeans(model1d, ~ MASS_FEMALE*TEMPERATURE, 
                  at =list(MASS_FEMALE=seq(from =min(yolk_df_all$MASS_FEMALE), to =max(yolk_df_all$MASS_FEMALE), by=.25)))
 
 yolk.df <- as.data.frame(egg.emm)
 
 yolk.obs <- yolk_df_all |> 
-  mutate(Pred =predict(model1b, re.form=NULL, type ='response'), 
-         Resid =residuals(model1b, type ='response'), 
+  mutate(Pred =predict(model1d, re.form=NULL, type ='response'), 
+         Resid =residuals(model1d, type ='response'), 
          Fit =Pred+Resid) 
 
 yolk.obs.summarize <-  yolk.obs |> 
@@ -361,12 +398,6 @@ yolk.obs.summarize <-  yolk.obs |>
          lower.ci.yolksize =mean.yolksize - qt(1-(0.05/2), n.yolksize -1) * se.yolksize, 
          upper.ci.yolksize =mean.yolksize + qt(1-(0.05/2), n.yolksize -1) * se.yolksize) |> 
   ungroup()
-
-yolk.obs.summarize2 <- yolk.obs.summarize |> 
-  group_by(TEMPERATURE) |> 
-  mutate(temp_mean =mean(mean.yolksize), 
-         temp_sd =sd(mean.yolksize)) |> 
-  distinct(temp_mean, .keep_all = TRUE) 
 
 mod = lm(mean.yolksize ~ mean.mass.female*TEMPERATURE,  
          data =yolk.obs.summarize)
@@ -392,137 +423,256 @@ yolksize.plot <- ggplot(data = yolk.df, aes(x=MASS_FEMALE, y=response)) +
   scale_y_continuous(limits = c(0,0.025), breaks=seq(0, 0.025, 0.05)) +
   facet_wrap(~TEMPERATURE)+
   xlab("MATERNAL MASS (g)") + 
-  ylab("YOLK SAC (mm^2)") + 
+  ylab(bquote(`YOLK SAC (mm)`^2)) +  
   ggtitle("Maternal-yolk size relationship") +
   theme_classic() + 
   theme(legend.position = "none") 
+```
 
+```{r }
 yolksize.plot2 <- ggplot(yolk.obs.summarize, aes(x=TEMPERATURE, y=mean.yolksize, color=TEMPERATURE)) + 
-  geom_pointrange(data=yolk.obs.summarize2, 
+  geom_pointrange(data=yolk.emmeans.df, 
                   aes(x=TEMPERATURE, 
-                      y=temp_mean, 
-                      ymin=temp_mean - temp_sd, 
-                      ymax=temp_mean + temp_sd), 
+                      y=emmean, 
+                      ymin=asymp.LCL, 
+                      ymax=asymp.UCL), 
                   size = 1) + 
   geom_jitter(width=0.05, 
               alpha=0.3) +  
   scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
   scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
-  scale_y_continuous(limits = c(0,0.025), breaks=seq(0, 0.025, 0.05))+
+  scale_y_continuous(limits = c(0,0.030), breaks=seq(0, 0.025, 0.005))+
   theme_classic() + 
-  ylab("") + 
-  theme(legend.position = c(0.8,0.9), 
-                                legend.box.background = element_rect(color = "black", size=2))
+  ylab(bquote(`YOLK SAC (mm)`^2)) 
 
+stat_df <- data.frame( 
+  group1 =c("27","27","28.5"), 
+  group2 =c("28.5","30","30"), 
+  
+  p =c("p =0.60", "p =0.18", "p =0.018"), 
+  y.position =c(0.025, 0.030, 0.0275)
+  )
+
+yolksize.plot3 <- yolksize.plot2 + stat_pvalue_manual(stat_df, label = "p", 
+                                    xmin="group1", 
+                                    xmax="group2", 
+                                    y.position ="y.position")
+```
+
+
+```{r eval=FALSE, echo =FALSE}
 yolk.plot.final <-yolksize.plot + yolksize.plot2 + 
   plot_layout(guides = "collect" & theme(legend.position = "bottom"), 
-              widths = c(2,1)); yolk.plot.final
-
-#save(yolk.obs.summarize, file="Figure_files/yolk.obs.summarize.RData")
-#save(yolk.obs.summarize2, file="Figure_files/yolk.obs.summarize2.RData")
+              widths = c(2,1))
 ```
 
-# slopes
+```{r eval=FALSE}
+ggsave("./Figure_files/yolksac_area.pdf", plot =yolk.plot.final, height=5, width=10)
+```
+
+
+
+# variation within clutches 
 
 ```{r}
-add.df <- split(yolk.obs.summarize, yolk.obs.summarize$TEMPERATURE) |> 
-  map(~lm(mean.yolksize ~ mean.mass.female, data=.)) |> 
-  map(summary) |> 
-  map_dbl("r.squared") |> 
-  as.data.frame()
+emm_disp <- emmeans(model1d,
+                    ~ TEMPERATURE, 
+                    component ="disp")
 
-add.df <- add.df |>
-  mutate(TEMPERATURE = row.names(add.df)) |>
-  rename(r.sqaured =names(add.df)[1]) 
+summary(pairs(emm_disp), infer = TRUE, adjust ="tukey")
+summary(pairs(emm_disp), infer = TRUE, adjust ="tukey", type="response")
 
-df.results.yolk <- yolk.obs.summarize |> 
-  group_by(TEMPERATURE) |> 
-  do({ 
-    mod = lm(mean.yolksize ~ mean.mass.female, data = .) 
-    data.frame(group = "yolk_sac", 
-               Slope = coef(mod)[2], 
-               Heritability = coef(mod)[2]*2)
-    }) |> 
-  as.data.frame() |> 
-  mutate(Heritability = case_when(Heritability <=0 ~ 0, 
-                                  TRUE ~ Heritability)) |> 
-  inner_join(add.df, by="TEMPERATURE"); df.results.yolk
-``` 
+glmm_contrasts <- summary(pairs(emm_disp), infer = TRUE, adjust ="tukey", type="response") |> 
+  mutate(ratio2 = 1/ratio, 
+         asymp.LCL2 =1/asymp.UCL, 
+         asymp.UCL2 =1/asymp.LCL, 
+         contrasts2=c("TEMPERATURE28.5 /TEMPERATURE27", "TEMPERATURE30 / TEMPERATURE27", "TEMPERATURE30 / TEMPERATURE28.5")) |> 
+  select(c(contrasts2, ratio2, asymp.LCL2, asymp.UCL2, p.value))
 
-# variation of clutches 
+glmm_contrasts2 <- rbind(glmm_contrasts[2,], glmm_contrasts[3,], glmm_contrasts[1,])
+
+```
+
+## _lnCV_
 
 ```{r}
+cv_within <- yolk.obs |> 
+  group_by(CLUTCH_NUMBER) |> 
+  mutate(mean_value =mean(Fit), 
+         sd_value =sd(Fit), 
+         cv =(sd_value/mean_value)) |>
+  ungroup() |> 
+  select(c("CLUTCH_NUMBER","FEMALE","TEMPERATURE","cv", "mean_value", "sd_value")) |> 
+  distinct(CLUTCH_NUMBER, .keep_all=TRUE) |> 
+   mutate(
+    TEMPERATURE = factor(TEMPERATURE, 
+                         levels = c(30, 28.5, 27))
+  )
+
+within_var <- glmmTMB(log(cv) ~ TEMPERATURE + (1|FEMALE),
+                      family=gaussian(),
+                      data=cv_within) 
+
+check_model(within_var)
+Anova(within_var)
+summary(within_var) 
+emmeans(within_var, pairwise~TEMPERATURE, type ="response") |> summary()
+
+lncv_results <- emmeans(within_var, pairwise ~ TEMPERATURE, type = "response", infer =TRUE) |> 
+  summary()
+lncv_contrasts_df <- as.data.frame(lncv_results$contrasts) 
+```
+
+
+## _lnSD_
+
+```{r}
+within_var_sd1 <- glmmTMB(log(sd_value) ~ log(mean_value) + TEMPERATURE + (1|FEMALE),
+                      family=gaussian(),
+                      data=cv_within) 
+
+check_model(within_var_sd1)
+Anova(within_var_sd1)
+emmeans(within_var_sd1, pairwise~TEMPERATURE, type ="response") |> summary()
+lnsd_results <- emmeans(within_var_sd1, pairwise ~ TEMPERATURE, type = "response", infer =TRUE) |> 
+  summary()
+lnsd_contrasts_df <- as.data.frame(lnsd_results$contrasts)
+```
+
+
+```{r fig.width =8, fig.height =4}
+glmm.plot  <- ggplot(glmm_contrasts2, (aes(x =contrasts2, y =ratio2))) + 
+  geom_pointrange(aes(ymin =asymp.LCL2, ymax =asymp.UCL2)) + 
+  scale_y_continuous(limits = c(0,2)) +
+  geom_hline(yintercept=1, linetype ="dashed", colour ="black", linewidth =1)+
+  ylab("Residual variance Ratio") +
+  xlab("Contrast") +
+  coord_flip() + 
+  theme_classic() + 
+  annotate(geom ="text", x =1, y =glmm_contrasts[1,3]-0.05, vjust =0.7, label ="*", size =8) +
+  annotate(geom ="text", x =2, y =glmm_contrasts[2,3]-0.05, vjust =0.7, label ="*", size =8) +
+  annotate(geom ="text", x =3, y =glmm_contrasts[3,4]+0.05, vjust =0.7, label ="*", size =8) +
+  theme(legend.position = 'none')
+```
+
+
+```{r}
+lncv.plot <- ggplot(lncv_contrasts_df, (aes(x =contrast, y =ratio))) + 
+  geom_pointrange(aes(ymin =asymp.LCL, ymax =asymp.UCL)) + 
+  scale_y_continuous(limits = c(0,2)) +
+  geom_hline(yintercept=1, linetype ="dashed", colour ="black", linewidth =1) +
+  ylab("lnCV Ratio") +
+  xlab("Contrast") +
+  coord_flip() + 
+  theme_classic() + 
+  annotate(geom ="text", x =1, y =lncv_contrasts_df[3,5]-0.05, vjust =0.7, label ="*", size =8) +
+  annotate(geom ="text", x =3, y =lncv_contrasts_df[1,6]+0.05, vjust =0.7, label ="*", size =8) + 
+  theme(legend.position = 'none')
+```
+
+```{r}
+lnsd.plot <- ggplot(lnsd_contrasts_df, (aes(x =contrast, y =ratio))) + 
+  geom_pointrange(aes(ymin =asymp.LCL, ymax =asymp.UCL)) + 
+  scale_y_continuous(limits = c(0,2)) +
+  geom_hline(yintercept=1, linetype ="dashed", colour ="black", linewidth =1) + 
+  ylab("lnSD ratio") +
+  xlab("Contrast") +
+  coord_flip() + 
+  theme_classic() + 
+  annotate(geom ="text", x =1, y =lncv_contrasts_df[3,5]-0.05, vjust =0.7, label ="*", size =8) + 
+  theme(legend.position = 'none')
+```
+
+```{r}
+glmm.plot / lncv.plot / lnsd.plot
+
+figure5 <- glmm.plot / lncv.plot / lnsd.plot
+```
+
+
+```{r}
+ggsave("../../Figure_files/Figure5.pdf", plot =figure5, height=5, width=10, dpi=300)
+ggsave("../../Figure_files/Figure5.svg", plot =figure5, height=5, width=10, dpi=300)
+```
+
+
+# Among clutches 
+
+```{r}
+model1d1 <- glmmTMB(MEDIAN_YOLK_SAC ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE), 
+                    family=gaussian(),
+                    REML =TRUE,
+                    data=yolk_df)
+
+model1d2 <- glmmTMB(MEDIAN_YOLK_SAC ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE), 
+                    family=gaussian(), 
+                    dispformula =~TEMPERATURE,
+                    REML =TRUE,
+                    data=yolk_df)
+AIC(model1d1, model1d2, k=2)
+```
+
+
+
+
+
+
+
+
+```{r eval =FALSE, echo =FALSE}
+exp(fixef(model1d)$disp)
+
+disp <- exp(fixef(model1d)$disp)
+
+variance_table <- tibble(
+  TEMPERATURE = c(27, 28.5, 30),
+  variance = c(
+    disp["(Intercept)"],
+    disp["(Intercept)"] * disp["TEMPERATURE28.5"],
+    disp["(Intercept)"] * disp["TEMPERATURE30"]
+  )
+)
+
+variance_table
+```
+
+
+
+```{r eval =FALSE, echo =FALSE}
 cv_within <- yolk.obs |> 
   group_by(FEMALE) |> 
   mutate(mean_value =mean(Fit), 
          sd_value =sd(Fit), 
          CV =(sd_value/mean_value) * 100) |>
   ungroup() |> 
-  select(-c("SAMPLE","Pred","Fit","Resid")) |> 
-  distinct(FEMALE, .keep_all=TRUE) 
-
-within_var <- aov(CV ~ TEMPERATURE, 
-                  data=cv_within) 
-summary(within_var) 
-emmeans(within_var, pairwise~TEMPERATURE) |> summary()
-```
-
-# Within parent variation
-```{r}
-cv_within <- yolk.obs |> 
-  group_by(FEMALE) |> 
-  mutate(mean_value =mean(Fit), 
-         sd_value =sd(Fit), 
-         CV =(sd_value/mean_value) * 100) |>
-  ungroup() |> 
-  select(-c("SAMPLE","Pred","Fit","Resid")) |> 
-  distinct(FEMALE, .keep_all=TRUE) 
-
-within_var <- aov(CV ~ TEMPERATURE, 
-                  data=cv_within) 
-summary(within_var) 
-
-emmeans(within_var, ~TEMPERATURE) 
-
-emmeans(within_var, ~TEMPERATURE, type="response") |> pairs() |> summary()
-
-cv_within_summ <- cv_within |> 
   group_by(TEMPERATURE) |> 
   mutate(mean_CV =mean(CV), 
-         mean_mean =mean(mean_value), 
-         mean_sd =mean(sd_value),
-         nsample =n()) |>
-  mutate(ser_value = sd_value/sqrt(nsample), 
-         lower.ci =mean_CV - qt(1-(0.05/2), nsample -1) * ser_value, 
-         upper.ci =mean_CV + qt(1-(0.05/2), nsample -1) * ser_value) |>
-  ungroup() |> 
-  distinct(TEMPERATURE, .keep_all=TRUE) |> 
-  select(c("TEMPERATURE","mean_CV","mean_mean","mean_sd")) |> 
-  arrange(TEMPERATURE); cv_within_summ
-```
+         sd_CV =sd(CV)) |>
+  select(-c("SAMPLE","Pred","Fit","Resid")) |> 
+  distinct(FEMALE, .keep_all = TRUE)
 
-
-# Variation among clutches 
-
-```{r}
-cv_among <- cv_within |> 
+cv_within_summary <-  cv_within |>
   group_by(TEMPERATURE) |> 
   mutate(mean_among =mean(CV), 
-         sd_among =sd(CV), 
-         nsamples=n(),
-         cv_among =(sd_among/mean_among)*100) |> 
+         sdr_among =sd(CV), 
+         nsamples=n(), 
+         TEMPERATURE =factor(TEMPERATURE)) |> 
+  distinct(TEMPERATURE, .keep_all = TRUE) |> 
+  select(c("TEMPERATURE","mean_CV")) |> 
   ungroup() |> 
-  distinct(cv_among, .keep_all = T) |> 
-  select(c("TEMPERATURE","cv_among","sd_among","mean_among","nsamples")) |> 
-  arrange(TEMPERATURE)
-
-##final cv values
-cv_among2 <- data.frame(x=c("27v30","28v30","27v28"))
-cv_among2$cv_among[1] =log(cv_among$cv_among[1]/cv_among$cv_among[3]) 
-cv_among2$cv_among[2] =log(cv_among$cv_among[2]/cv_among$cv_among[3]) 
-cv_among2$cv_among[3] =log(cv_among$cv_among[1]/cv_among$cv_among[2]) 
-
-cv_among; cv_among2
+  mutate(TEMPERATURE =factor(TEMPERATURE, levels =c("27", "28.5","30"))) |> arrange(TEMPERATURE)
+cv_within_summary 
 ```
 
+```{r eval =FALSE, echo =FALSE}
+ggplot(cv_within, aes(y=CV, x=TEMPERATURE, fill =TEMPERATURE, colour=TEMPERATURE)) + 
+  geom_point(alpha =0.5) + 
+  geom_pointrange(aes(y =mean_CV, 
+                      ymin =mean_CV - sd_CV, 
+                      ymax =mean_CV + sd_CV), 
+                  shape =21) +
+  scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
+  scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
+  theme_classic()
+```
 

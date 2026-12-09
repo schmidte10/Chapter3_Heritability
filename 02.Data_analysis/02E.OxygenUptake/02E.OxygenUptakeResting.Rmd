@@ -1,6 +1,6 @@
 ---
 title: '02E.OxygenUptake: Resting'
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -21,7 +21,7 @@ output:
 # Load libraries
 
 ```{r load-libraries, warning=FALSE, message=FALSE}
-library(tidyverse) # data manipulation
+
 library(ggpubr) # producing data exploratory plots
 library(modelsummary) # descriptive data 
 library(glmmTMB) # running generalised mixed models 
@@ -31,13 +31,14 @@ library(ggeffects) # partial effect plots
 library(car) # running Anova on model 
 library(emmeans) # post-hoc analysis 
 library(patchwork) # image formatting
+library(tidyverse) # data manipulation
 ```
 
 # Import data
 
 ```{r import-adults, warning=FALSE, message=FALSE}
-df_adults <- read_csv("import_data/resp_results_adults2.csv")
-df_jresp <- read_csv("import_data/resp_results_juveniles.csv")
+df_adults <- read_csv("../../import_data/resp_results_adults2.csv")
+df_jresp <- read_csv("../../import_data/resp_results_juveniles.csv")
 ```
 
 # Data manipulation
@@ -68,7 +69,8 @@ df_adults_cleaned2 <- df_males |>
          Resting.x =coalesce(Resting.x, Resting.y), 
          Mass.x =coalesce(Mass.x,Mass.y),
          Resting_kg.x =coalesce(Resting_kg.x, Resting_kg.y)) |>  
-  drop_na(Resting.x)
+  drop_na(Resting.x) 
+  
 ```
 
 ## Juveniles
@@ -150,11 +152,11 @@ df <- df_merged |>
          AAS_MALE =AAS_kg.x, 
          Mass_MALE =Mass.x, 
          FISH_ID.y =FISH_ID.x,#makes more sense for males to be .y instead of .x
-         FISH_ID.x =FISH_ID.x, 
+         FISH_ID.x =FISH_ID.y, 
          Resting_FEMALE =Resting_kg.y, 
          Max_FEMALE =Max_kg.y, 
          AAS_FEMALE =AAS_kg.y, 
-         Mass_FEMALE =Mass.y) |> 
+         Mass_FEMALE =Mass.y) |>
   mutate(Resting_MID =(Resting_MALE+Resting_FEMALE)/2) |> # easier to do it again
   filter(True_resting == "Y") |> # this should remove 10 individuals from the df
   mutate(Resting_MID =coalesce(Resting_MID, Resting_MALE)) |> 
@@ -169,6 +171,15 @@ df <- df_merged |>
   #select(-c(Replicate, Chamber, System, Volume, Date_tested, Swim, Mass, Dry_mass, 18:26)) |> 
   #distinct() |> 
   #drop_na(Resting_MID)
+
+df2 <- df |> 
+  group_by(Clutch) |> 
+  mutate(MEDIAN_RESTING = median(Resting), 
+         MEDIAN_DRY_MASS=median(Dry_mass)) |> 
+  drop_na(MEDIAN_RESTING) |>
+  ungroup() |> 
+  select(c("Clutch", "Temperature","MEDIAN_RESTING", "Resting_MALE", "MEDIAN_DRY_MASS", "Male")) |> 
+  distinct() 
 ```
 
 # Exploratory analysis 
@@ -186,35 +197,86 @@ plot1 <- ggplot(df, aes(x=Resting_MALE, y=Resting, color=Temperature)) +
   theme(legend.position = "bottom"); plot1
 ``` 
 
+# Descriptive statistics
+
+```{r}
+sample_size_rmr <- df |> 
+  group_by(Temperature, Male, Female, Population, Clutch) |> 
+  dplyr::summarise(n =n(), .groups = "drop"); sample_size_rmr
+
+ df |> 
+  group_by(Temperature, Clutch) |> 
+  dplyr::summarise(n =n(), .groups = "drop")
+
+#write.csv(sample_size_rmr, "../../sample_size_rmr.csv")
+```
+
+
 # Models
 
 ## Random factors
 ```{r}
 modelNULL <- glmmTMB(Resting ~ 1, 
                   family=gaussian(),
+                  REML =TRUE,
                   data =df)
 
 model1 <- glmmTMB(Resting ~ (1|Male), 
                   family=gaussian(),
+                  REML =TRUE,
                   data = df)
 
-model2 <- glmmTMB(Resting ~ (1|Male) + (1|ChbSys), 
+model2 <- glmmTMB(Resting ~ (1|Male/Clutch), 
                   family=gaussian(),
+                  REML =TRUE,
+                  data = df)
+
+model3 <- glmmTMB(Resting ~ (1|Male) + (1|ChbSys), 
+                  family=gaussian(),
+                  REML =TRUE,
                   data = df) 
 
+model4 <- glmmTMB(Resting ~ (1|Male/Clutch) + (1|ChbSys), 
+                  family=gaussian(),
+                  REML =TRUE,
+                  data = df) 
 
+AIC(modelNULL, model1, model2, model3, model4, k=3) 
+BIC(modelNULL, model1, model2, model3, model4)
 
-AIC(modelNULL, model1, model2, k=3) 
-BIC(modelNULL, model1, model2)
 ```
 
 ## Main hypothesis
 
 ```{r}
-model1a <- glmmTMB(Resting_kg_wet ~ scale(as.numeric(Resting_MALE), center=TRUE)*Temperature + (1| Male) + (1|ChbSys),    
+model1a <- glmmTMB(Resting ~ scale(Resting_MALE)*Temperature + scale(Dry_mass) + (1| Male/Clutch),
+                   REML =FALSE,
                    family=gaussian(),
                    data=df)
 ```
+
+## Alternative hypothesis 
+
+```{r}
+model1b <- glmmTMB(Resting ~ scale(Resting_MALE)*Temperature + scale(Dry_mass) + (1| Male/Clutch),
+                   REML =FALSE,
+                   dispformula = ~Temperature,
+                   family=gaussian(),
+                   data=df)
+```
+
+```{r}
+AIC(model1a, model1b, k=5)
+```
+# Final model 
+
+```{r}
+model1a <- glmmTMB(Resting ~ scale(Resting_MALE)*Temperature + scale(Dry_mass) + (1| Male/Clutch),
+                   REML =TRUE,
+                   family=gaussian(),
+                   data=df)
+```
+
 
 # Model validation {.tabset}
 
@@ -228,7 +290,7 @@ model1a |> testResiduals(plot=T)
 ```
 
 ## performance 
-```{r}
+```{r fig.height=12, fig.width=8}
 check_model(model1a, detrend =FALSE)
 ``` 
 
@@ -238,10 +300,10 @@ check_model(model1a, detrend =FALSE)
 
 ```{r warning=FALSE, message=FALSE}
 model1a |> ggemmeans(~Resting_MALE|Temperature) |> 
-  plot(add.data =TRUE) 
+  plot() 
 
 model1a |> ggemmeans(~Temperature) |> 
-  plot(add.data =TRUE)
+  plot()
 ```
 
 Model investigation {.tabset}
@@ -275,14 +337,36 @@ model1a |> r2_nakagawa()
 ```{r}
 model1a |> emmeans(~Temperature) 
 model1a |> emmeans(~Temperature) |>pairs() |> summary()
+
+resting.emmeans.df <- model1a |> emmeans(~Temperature, type ="response") |> as.data.frame()
+#save(resting.emmeans.df, file="Figure_files/resting.emmeans.RData")
 ```
+
+## emtrends 
+
+```{r}
+slopes <- emtrends(
+  model1a,
+  ~ Temperature,
+  var = "Resting_MALE"
+)
+summary(pairs(slopes), infer = FALSE, adjust ="tukey")
+```
+
+## heritability
+```{r}
+slopes_df <- as.data.frame(summary(slopes)) |> 
+  mutate(h2 =Resting_MALE.trend*2) 
+slopes_df |> select("Temperature", "Resting_MALE.trend", "h2")
+```
+
 
 # Summary figure
 
 ```{r fig.height = 8, fig.width=12, warning=FALSE} 
-df <- df |> drop_na(Resting_kg_wet, Resting_MALE, Mass)
+df <- df |> drop_na(Resting, Resting_MALE, Dry_mass)
 m3.resting <- emmeans(model1a, ~ Resting_MALE*Temperature, 
-                 at =list(Resting_MALE=seq(from =min(df$Resting_MALE), to =max(df$Resting_MALE), by=50)))
+                 at =list(Resting_MALE=seq(from =min(df$Resting_MALE), to =max(df$Resting_MALE), by=0.1)))
 
 m3.resting.df <- as.data.frame(m3.resting)
 
@@ -301,12 +385,6 @@ m3.resting.obs.summarize <-  m3.resting.obs |>
          lower.ci.resting =mean.resting - qt(1-(0.05/2), n.resting -1) * se.resting, 
          upper.ci.resting =mean.resting + qt(1-(0.05/2), n.resting -1) * se.resting) |> 
   ungroup()
-
-m3.resting.obs.summarize2 <- m3.resting.obs.summarize |> 
-  group_by(Temperature) |> 
-  mutate(temp_mean =mean(mean.resting), 
-         temp_sd =sd(mean.resting)) |> 
-  distinct(temp_mean, .keep_all = TRUE) 
 
 mod = lm(mean.resting ~ mean.resting.male*Temperature,  
          data =m3.resting.obs.summarize)
@@ -330,24 +408,24 @@ m3.plot <- ggplot(data = m3.resting.df, aes(x=resting_MALE, y=response)) +
   scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
   scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
   facet_wrap(~Temperature)+
-  scale_y_continuous(limits = c(0,1000), breaks = seq(0,1000,by=100))+
-  xlab("PARENTAL RESTING OXYGEN UPTAKE (mgO h-1 kg-1)") + 
-  ylab("OFFSPRING RESTING OXYGEN UPTAKE (mgO h-1 kg-1)") + 
+  scale_y_continuous(limits = c(0.1,0.4), breaks = seq(0.1,0.4,by=0.05))+
+  xlab("PARENTAL RESTING OXYGEN UPTAKE (mgO h-1)") + 
+  ylab("OFFSPRING RESTING OXYGEN UPTAKE (mgO h-1)") + 
   ggtitle("Offspring-male relationship") +
   theme_classic()+theme(legend.position = 'none')
 
 m3.plot2 <- ggplot(m3.resting.obs.summarize, aes(x=Temperature, y=mean.resting, color=Temperature)) + 
-  geom_pointrange(data=m3.resting.obs.summarize2, 
+  geom_pointrange(data=resting.emmeans.df, 
                   aes(x=Temperature, 
-                      y=temp_mean, 
-                      ymin=temp_mean - temp_sd, 
-                      ymax=temp_mean + temp_sd), 
+                      y=emmean, 
+                      ymin=asymp.LCL, 
+                      ymax=asymp.UCL), 
                   size = 1) + 
   geom_jitter(width=0.05, 
               alpha=0.3) +  
   scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
   scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
-  scale_y_continuous(limits = c(0,1000), breaks = seq(0,1000,by=100))+
+  scale_y_continuous(limits = c(0.1,0.4), breaks = seq(0.1,0.4,by=0.05))+
   theme_classic() + 
   ylab("") + 
   theme(legend.position = c(0.8,0.9), 
@@ -356,111 +434,30 @@ m3.plot2 <- ggplot(m3.resting.obs.summarize, aes(x=Temperature, y=mean.resting, 
 m3.plot.final <-m3.plot + m3.plot2 + 
   plot_layout(guides = "collect" & theme(legend.position = "bottom"), 
               widths = c(2,1)); m3.plot.final
+
+#save(m3.resting.obs.summarize, file="../../Figure_files/m3.resting.obs.summarize.RData")
+#save(m3.resting.obs.summarize2, file="../../Figure_files/m3.resting.obs.summarize2.RData")
+#save(m3.resting.df, file="../../Figure_files/m3.resting.df.RData")
+#save(mod.resting, file="../../Figure_files/m3.mod.resting.RData")
 ```
-
-```{r eval=FALSE, echo=FALSE}
-m3.density <- ggdensity(m3.resting.obs, x="Fit", 
-          color = "Temperature", 
-          fill = "Temperature", 
-          rug=TRUE, 
-          add="median", 
-          alpha=0.5,
-          palette=c("#69d7d8","#ff9c56", "#903146")) + 
-  scale_x_continuous(limits = c(0,1000), breaks = seq(0,1000,by=100))+
-          clean_theme() + rotate() + 
-  theme(legend.position = c(0.7,0.9), 
-                                legend.box.background = element_rect(color = "black", size=2))
-
-m3.plot.final <-m3.plot + m3.density + 
-  plot_layout(guides = "collect" & theme(legend.position = "bottom"), 
-              widths = c(2,1)); m3.plot.final
-
-```
-
-# Slopes
 
 ```{r}
-add.df <- split(m3.resting.obs.summarize, m3.resting.obs.summarize$Temperature) |> 
-  map(~lm(mean.resting ~ mean.resting.male, data=.)) |> 
-  map(summary) |> 
-  map_dbl("r.squared") |> 
-  as.data.frame()
-
-add.df <- add.df |>
-  mutate(Temperature = row.names(add.df)) |>
-  rename(r.sqaured =names(add.df)[1]) 
-
-sd_values <- df |> group_by(Temperature) |> 
-  summarise(sd =sd(Mass), 
-            se =sd(Mass)/sqrt(nrow(df)), 
-            Lower.CI =mean(Mass) - qt(1-(0.05/2), nrow(df) -1) *se, 
-            Upper.CI =mean(Mass) + qt(1-(0.05/2), nrow(df) -1) *se)  
-
-df.results.1 <- m3.resting.obs.summarize |> 
-  group_by(Temperature) |> 
-  do({ 
-    mod = lm(mean.resting ~ mean.resting.male, data = .) 
-    data.frame(group = "Resting", 
-               slope = coef(mod)[2], 
-               Heritability = coef(mod)[2]*2)
-    }) |> 
-  as.data.frame() |> 
-  mutate(Heritability = case_when(Heritability <=0 ~ 0, 
-                                  TRUE ~ Heritability)) |> 
-  inner_join(add.df, by="Temperature") |> 
-  inner_join(sd_values, by="Temperature"); df.results.1
-``` 
-
-# Within parental variation 
-
-```{r}
-cv_within <- m3.resting.obs |> 
-  group_by(Male) |> 
-  mutate(mean_value =mean(Fit), 
-         sd_value =sd(Fit), 
-         CV =(sd_value/mean_value) * 100) |>
-  ungroup() |> 
-  select(-c("Replicate","Mass","Dry_mass","ChbSys","Chamber","System","Pred","Fit","Resid")) |> 
-  distinct(Male, .keep_all=TRUE) 
-
-within_var <- aov(CV ~ Temperature, 
-                  data=cv_within) 
-summary(within_var)  
-emmeans(within_var, ~Temperature)
-
-cv_within_summ <- cv_within |> 
-  group_by(Temperature) |> 
-  mutate(mean_CV =mean(CV), 
-         mean_mean =mean(mean_value), 
-         mean_sd =mean(sd_value),
-         nsample =n()) |>
-  mutate(ser_value = sd_value/sqrt(nsample), 
-         lower.ci =mean_CV - qt(1-(0.05/2), nsample -1) * ser_value, 
-         upper.ci =mean_CV + qt(1-(0.05/2), nsample -1) * ser_value) |>
-  ungroup() |> 
-  distinct(Temperature, .keep_all=TRUE) |> 
-  select(c("Temperature","mean_CV","mean_mean","mean_sd")) |> 
-  arrange(Temperature); cv_within_summ
+ggsave("../../Figure_files/resting.pdf", plot=m3.plot.final, height=5, width=10)
 ```
+
 
 # Among parental variation
 ```{r}
-cv_among <- cv_within |> 
-  group_by(Temperature) |> 
-  mutate(mean_among =mean(CV), 
-         sd_among =sd(CV), 
-         nsamples=n(),
-         cv_among =(sd_among/mean_among)*100) |> 
-  ungroup() |> 
-  distinct(cv_among, .keep_all = T) |> 
-  select(c("Temperature","cv_among","sd_among","mean_among","nsamples")) |> 
-  arrange(Temperature)
+model1a1 <- glmmTMB(MEDIAN_RESTING ~ scale(Resting_MALE)*Temperature + scale(MEDIAN_DRY_MASS) + (1| Male),
+                   REML =FALSE,
+                   family=gaussian(),
+                   data=df2)
 
-##final cv values
-cv_among2 <- data.frame(x=c("27v30","28v30","27v28"))
-cv_among2$cv_among[1] =log(cv_among$cv_among[1]/cv_among$cv_among[3]) 
-cv_among2$cv_among[2] =log(cv_among$cv_among[2]/cv_among$cv_among[3]) 
-cv_among2$cv_among[3] =log(cv_among$cv_among[1]/cv_among$cv_among[2]) 
+model1a2 <- glmmTMB(MEDIAN_RESTING ~ scale(Resting_MALE)*Temperature + scale(MEDIAN_DRY_MASS) + (1| Male),
+                   REML =FALSE,
+                   dispformula = ~Temperature,
+                   family=gaussian(),
+                   data=df2)
 
-cv_among; cv_among2
+AIC(model1a1, model1a2)
 ```

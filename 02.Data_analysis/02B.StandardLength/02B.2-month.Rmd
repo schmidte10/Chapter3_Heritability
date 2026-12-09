@@ -1,6 +1,6 @@
 ---
 title: "02B.Standard Length 2-month"
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -34,7 +34,7 @@ library(patchwork)
 ``` 
 
 ```{r warning=FALSE}
-m2 <- read_csv("import_data/2_month_size_data_2022_2023.csv") |> 
+m2 <- read_csv("../../import_data/2_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -44,7 +44,7 @@ m2 <- read_csv("import_data/2_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |> 
+m2.5 <- read_csv("../../import_data/2-5_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -54,7 +54,7 @@ m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-adult <- read_csv("import_data/adult_size_2022_2023.csv") |> 
+adult <- read_csv("../../import_data/adult_size_2022_2023.csv") |> 
   mutate(across(1:3,factor), 
          MALE = FISH_ID, 
          FEMALE = FISH_ID, 
@@ -126,20 +126,34 @@ m2.5_df <- m2.5_df_all |>
          SL_MIDPOINT =coalesce(SL_MIDPOINT, SL_MALE)) 
 ```
 
+# Descriptive statistics 
+
+```{r}
+sample_size_2monthSL <- m2_df_all |> 
+  group_by(TEMPERATURE, MALE, FEMALE, POPULATION, CLUTCH_NUMBER) |> 
+  summarise(n =n(), .groups = "drop"); sample_size_2monthSL
+
+write.csv(sample_size_2monthSL, "../../sample_size_2monthSL.csv")
+```
+
+
 # Models
 
 ## Random factors
 ```{r}
 modelNULL <- glmmTMB(STANDARD_LENGTH ~ 1, 
                   family=gaussian(),
+                  REML=TRUE,
                   data =m2_df_all)
 
 model1 <- glmmTMB(STANDARD_LENGTH ~ (1|MALE), 
                   family=gaussian(),
+                  REML=TRUE,
                   data = m2_df_all)
 
-model2 <- glmmTMB(STANDARD_LENGTH ~ (1|MALE) + (1|REGION/POPULATION), 
+model2 <- glmmTMB(STANDARD_LENGTH ~ (1|MALE/CLUTCH_NUMBER), 
                   family=gaussian(),
+                  REML=TRUE,
                   data = m2_df_all) 
 
 AIC(modelNULL, model1, model2) 
@@ -149,40 +163,64 @@ BIC(modelNULL, model1, model2)
 ## Main hypothesis
 
 ```{r}
-model1a <- glmmTMB(STANDARD_LENGTH ~ scale(SL_MALE)*TEMPERATURE + scale(DENSITY) + (1| MALE),                     
+model1a <- glmmTMB(STANDARD_LENGTH ~ SL_MALE*TEMPERATURE + DENSITY + (1| MALE/CLUTCH_NUMBER),                     
                    family=gaussian(), 
+                   REML =FALSE,
                    data=m2_df_all)
 ```
 
 ## Alternative hypothesis
 
 ```{r}
-model1b <- glmmTMB(STANDARD_LENGTH ~ scale(SL_MALE)*TEMPERATURE + scale(as.numeric(PARENTAL_DAYS_IN_TREATMENT)) + 
-                     scale(DENSITY) +(1| MALE),
-                   family=gaussian(), 
+model1b <- glmmTMB(STANDARD_LENGTH ~ SL_MALE*TEMPERATURE + DENSITY + (1| MALE/CLUTCH_NUMBER),                     
+                   family=gaussian(),
+                   dispformula = ~TEMPERATURE, 
+                   REML =FALSE,
                    data=m2_df_all)
 ```
 
 ## Model selection
 
 ```{r}
-AICc(model1a, model1b,  k=5) 
+AIC(model1a, model1b,  k=2) 
 ``` 
+# Final model 
+
+```{r}
+model1a <- glmmTMB(STANDARD_LENGTH ~ SL_MALE*TEMPERATURE + DENSITY + (1| MALE/CLUTCH_NUMBER),                     
+                   family=gaussian(), 
+                   REML =TRUE,
+                   data=m2_df_all)
+```
+
+# Model validation {.tabset}
+
+## DHARMa
+
+```{r}
+model1a |> 
+  simulateResiduals(plot=TRUE)  
+
+model1a |> testResiduals(plot=T) 
+```
+
+## performance 
+```{r fig.height=12, fig.width=8}
+check_model(model1a, detrend =FALSE)
+``` 
+
 
 # Partial effect plots
 
 ```{r warning=FALSE, message=FALSE}
-model1b |> ggemmeans(~SL_MALE|TEMPERATURE) |> 
-  plot(add.data =TRUE) 
+model1a |> ggemmeans(~SL_MALE|TEMPERATURE) |> 
+  plot() 
 
-model1b |> ggemmeans(~TEMPERATURE) |> 
-  plot(add.data =TRUE)  
+model1a |> ggemmeans(~TEMPERATURE) |> 
+  plot()  
 
-model1b |> ggemmeans(~PARENTAL_DAYS_IN_TREATMENT)|> 
-  plot(add.data =TRUE)   
-
-model1b |> ggemmeans(~DENSITY) |> 
-  plot(add.data=TRUE)
+model1a |> ggemmeans(~DENSITY) |> 
+  plot()
 ```
 
 # Model investigation {.tabset}
@@ -190,40 +228,64 @@ model1b |> ggemmeans(~DENSITY) |>
 ## Summary
 
 ```{r}
-model1b |> summary()
+model1a |> summary()
 ```
 
 ## Anova
 
 ```{r}
-model1b |> Anova()
+model1a |> Anova()
 ```
 
 ## Confint
 
 ```{r}
-model1b |> confint()
+model1a |> confint()
 ```
 
 ## r-squared
 
 ```{r}
-model1b |> r2_nakagawa()
+model1a |> r2_nakagawa()
 ```
+
+## emtrends 
+
+```{r}
+slopes <- emtrends(
+  model1a,
+  ~ TEMPERATURE,
+  var = "SL_MALE"
+)
+summary(pairs(slopes), infer = FALSE)
+```
+
+
+## heritability
+```{r}
+slopes_df <- as.data.frame(summary(slopes)) |> 
+  mutate(h2 =SL_MALE.trend*2) 
+slopes_df |> select("TEMPERATURE", "SL_MALE.trend", "h2")
+```
+
+```{r}
+m2.emmeans.df <- model1a |> emmeans(~TEMPERATURE, type ="response") |> as.data.frame()
+```
+
 
 ## {-}
 
 # Summary figure
 
 ```{r fig.height = 8, fig.width=12}
-m2.sl <- emmeans(model1b, ~ SL_MALE*TEMPERATURE, 
+m2.sl <- emmeans(model1a, ~ SL_MALE*TEMPERATURE, 
                  at =list(SL_MALE=seq(from =min(m2_df$SL_MALE), to =max(m2_df$SL_MALE), by=.25)))
 
 m2.sl.df <- as.data.frame(m2.sl)
 
 m2.sl.obs <- drop_na(m2_df_all, SL_MALE, STANDARD_LENGTH) |> 
-  mutate(Pred =predict(model1b, re.form=NA, type ='response'), 
-         Resid =residuals(model1b, type ='response'), 
+  mutate(Pred =predict(model1a, re.form=NULL, type ='response'), 
+         Resid =residuals(model1a, type ='response'), 
          Fit =Pred+Resid) 
 
 m2.sl.obs.summarize <-  m2.sl.obs |> 
@@ -240,11 +302,11 @@ m2.sl.obs.summarize <-  m2.sl.obs |>
 m2.plot <- ggplot(data = m2.sl.df, aes(x=SL_MALE, y=emmean)) + 
   stat_smooth(aes(color=TEMPERATURE), 
               method = "lm") + 
-  geom_ribbon(aes(ymin=lower.CL, ymax=upper.CL, fill=TEMPERATURE), alpha=0.5) +
+  geom_ribbon(aes(ymin=asymp.LCL, ymax=asymp.UCL, fill=TEMPERATURE), alpha=0.5) +
   geom_pointrange(data = m2.sl.obs.summarize, aes(x =mean.sl.male, 
                                                   y =mean.sl, 
-                                                  ymin =lower.ci.sl, 
-                                                  ymax =upper.ci.sl, 
+                                                  ymin =mean.sl -sd.sl, 
+                                                  ymax =mean.sl +sd.sl, 
                                                   color = TEMPERATURE)) +  
   scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
   scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
@@ -255,18 +317,14 @@ m2.plot <- ggplot(data = m2.sl.df, aes(x=SL_MALE, y=emmean)) +
   ggtitle("Offspring-male relationship") +
   theme_classic()+theme(legend.position = 'none')
 
-m2.sl.obs.summarize2 <- m2.sl.obs.summarize |> 
-  group_by(TEMPERATURE) |> 
-  mutate(temp_mean =mean(mean.sl), 
-         temp_sd =sd(mean.sl)) |> 
-  distinct(temp_mean, .keep_all = TRUE)
+
 
 m2.plot2 <- ggplot(m2.sl.obs.summarize, aes(x=TEMPERATURE, y=mean.sl, color=TEMPERATURE)) + 
-  geom_pointrange(data=m2.sl.obs.summarize2, 
+  geom_pointrange(data=m2.emmeans.df, 
                   aes(x=TEMPERATURE, 
-                      y=temp_mean, 
-                      ymin=temp_mean - temp_sd, 
-                      ymax=temp_mean + temp_sd), 
+                      y=emmean, 
+                      ymin=asymp.LCL, 
+                      ymax=asymp.UCL), 
                   size = 1) + 
   geom_jitter(width=0.05, 
               alpha=0.3) +  
@@ -276,12 +334,19 @@ m2.plot2 <- ggplot(m2.sl.obs.summarize, aes(x=TEMPERATURE, y=mean.sl, color=TEMP
   theme_classic() + 
   ylab("") + 
   theme(legend.position = c(0.8,0.9), 
-                                legend.box.background = element_rect(color = "black", size=2))
+                                legend.box.background = element_rect(color = "black", size=2));m2.plot2
 
 m2.plot.final <-m2.plot + m2.plot2 + 
   plot_layout(guides = "collect" & theme(legend.position = "bottom"), 
               widths = c(2,1)); m2.plot.final
 ```
+
+
+```{r}
+ggsave("../../Figure_files/standardlength_2-month.pdf", plot=m2.plot.final, height=5, width=10)
+```
+
+
 
 ```{r eval =FALSE, echo =FALSE}
 m2.density <- ggdensity(m2.sl.obs, x="Fit", 
@@ -303,88 +368,19 @@ m2.plot.final <-m2.plot + m2.density +
 
 ```
 
-# slopes
-
-```{r}
-add.df <- split(m2.sl.obs.summarize, m2.sl.obs.summarize$TEMPERATURE) |> 
-  map(~lm(mean.sl ~ mean.sl.male, data=.)) |> 
-  map(summary) |> 
-  map_dbl("r.squared") |> 
-  as.data.frame()
-
-add.df <- add.df |>
-  mutate(TEMPERATURE = row.names(add.df)) |>
-  rename(r.sqaured =names(add.df)[1]) 
-
-df.results.1 <- m2.sl.obs.summarize |> 
-  group_by(TEMPERATURE) |> 
-  do({ 
-    mod = lm(mean.sl ~ mean.sl.male, data = .) 
-    data.frame(group = "1-months", 
-               Slope = coef(mod)[2], 
-               Heritability = coef(mod)[2]*2)
-    }) |> 
-  as.data.frame() |> 
-  mutate(Heritability = case_when(Heritability <=0 ~ 0, 
-                                  TRUE ~ Heritability)) |> 
-  inner_join(add.df, by="TEMPERATURE"); df.results.1
-```  
-
-# Within parental variation 
-
-```{r}
-cv_within <- m2.sl.obs |> 
-  group_by(MALE) |> 
-  mutate(mean_value =mean(Fit), 
-         sd_value =sd(Fit), 
-         CV =(sd_value/mean_value) * 100) |>
-  ungroup() |> 
-  select(-c("DATE_OF_HATCH","SAMPLE_NO","STANDARD_LENGTH","MASS.x","Pred","Fit","Resid")) |> 
-  distinct(MALE, .keep_all=TRUE) 
-
-within_var <- aov(CV ~ TEMPERATURE, 
-                  data=cv_within) 
-summary(within_var) 
-emmeans(within_var, ~TEMPERATURE) |> summary() 
-
-cv_within_summ <- cv_within |> 
-  group_by(TEMPERATURE) |> 
-  mutate(mean_CV =mean(CV), 
-         mean_mean =mean(mean_value), 
-         mean_sd =mean(sd_value),
-         nsample =n()) |>
-  mutate(ser_value = sd_value/sqrt(nsample), 
-         lower.ci =mean_CV - qt(1-(0.05/2), nsample -1) * ser_value, 
-         upper.ci =mean_CV + qt(1-(0.05/2), nsample -1) * ser_value) |>
-  ungroup() |> 
-  distinct(TEMPERATURE, .keep_all=TRUE) |> 
-  select(c("TEMPERATURE","mean_CV","mean_mean","mean_sd")); cv_within_summ
-```
 
 # Among parental variation
 ```{r}
-cv_among <- m2.sl.obs |> 
-  group_by(MALE) |> 
-  mutate(mean_value =mean(Fit), 
-         sd_value =sd(Fit), 
-         CV =(sd_value/mean_value) * 100) |>
-  ungroup() |> 
-  select(-c("DATE_OF_HATCH","SAMPLE_NO","STANDARD_LENGTH","MASS.x","Pred","Fit","Resid")) |> 
-  distinct(MALE, .keep_all=TRUE) |> 
-  group_by(TEMPERATURE) |> 
-  mutate(mean_among =mean(CV), 
-         sd_among =sd(CV), 
-         cv_among =(sd_among/mean_among)*100) |> 
-  ungroup() |> 
-  distinct(cv_among, .keep_all = T) |> 
-  select(c("TEMPERATURE","cv_among","sd_among","mean_among")) |> 
-  arrange(TEMPERATURE)
-cv_among
+model1a1 <- glmmTMB(MEDIAN_STANDARD_LENGTH ~ SL_MALE*TEMPERATURE + (1| MALE),
+                    REML =FALSE,
+                   family=gaussian(),
+                   data=m2_df)
 
-cv_among2 <- data.frame(x=c("27v30","28v30","27v28"))
-cv_among2$cv_among[1] =log(cv_among$cv_among[1]/cv_among$cv_among[3]) 
-cv_among2$cv_among[2] =log(cv_among$cv_among[2]/cv_among$cv_among[3]) 
-cv_among2$cv_among[3] =log(cv_among$cv_among[1]/cv_among$cv_among[2]) 
+model1a2 <- glmmTMB(MEDIAN_STANDARD_LENGTH ~ SL_MALE*TEMPERATURE + (1| MALE),
+                    REML =FALSE,
+                   family=gaussian(),
+                   dispformula = ~TEMPERATURE,
+                   data=m2_df)
 
-cv_among; cv_among2
+AIC(model1a1, model1a2, k=4)
 ```

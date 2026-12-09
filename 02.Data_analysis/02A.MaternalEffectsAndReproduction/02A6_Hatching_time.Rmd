@@ -1,6 +1,6 @@
 ---
 title: "02A. Maternal Effects and Reproduction: Days-to-Hatch"
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -38,15 +38,14 @@ library(patchwork) #aligning plots
 # Import data
 
 ```{r message=FALSE, warning=FALSE}
-setwd("C:/Users/elliott/OneDrive/jc527762/PhD dissertation/Data/Chapter3_Heritability_ARCHIVED")
-egg <- read_csv("import_data/egg_size_data_2022_2023.csv") |> 
+egg <- read_csv("../../import_data/egg_size_data_2022_2023.csv") |> 
   mutate(across(1:14,factor))  |> 
   select(!c(NOTES,...18, IMAGE)) 
 
-reprod.data <- read_csv("import_data/clutch_data_2022_2023.csv") |> 
+reprod.data <- read_csv("../../import_data/clutch_data_2022_2023.csv") |> 
   mutate(across(c(1:7,16,23), factor))  
 
-m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |> 
+m2.5 <- read_csv("../../import_data/2-5_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -56,7 +55,7 @@ m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-adult <- read_csv("import_data/adult_size_2022_2023.csv") |> 
+adult <- read_csv("../../import_data/adult_size_2022_2023.csv") |> 
   mutate(across(1:3,factor), 
          MALE = FISH_ID, 
          FEMALE = FISH_ID, 
@@ -193,8 +192,10 @@ BIC(modelNULL, model1)
 ```{r}
 model1a <- glmmTMB(HATCHING_TIME ~ TEMPERATURE + (1|FEMALE), 
                     family=gaussian(link="identity"), 
+                   REML =TRUE,
                     data=egg_df)
 ```
+
 
 # Model validation {.tabset}
 

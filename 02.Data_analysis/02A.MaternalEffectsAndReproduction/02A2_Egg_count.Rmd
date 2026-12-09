@@ -1,6 +1,6 @@
 ---
 title: "02A. Maternal Effects and Reproduction: Egg count"
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -38,16 +38,15 @@ library(patchwork) #aligning plots
 # Import data
 
 ```{r message=FALSE, warning=FALSE}
-setwd("C:/Users/elliott/OneDrive/jc527762/PhD dissertation/Data/Chapter3_Heritability_ARCHIVED")
-egg <- read_csv("import_data/egg_size_data_2022_2023.csv") |> 
+egg <- read_csv("../../import_data/egg_size_data_2022_2023.csv") |> 
   mutate(across(1:14,factor))  |> 
   select(!c(NOTES,...18, IMAGE))   
 
-reprod.data <- read_csv("import_data/clutch_data_2022_2023.csv") |> 
+reprod.data <- read_csv("../../import_data/clutch_data_2022_2023.csv") |> 
   mutate(across(c(1:7,16,23), factor))  
   
 
-m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |> 
+m2.5 <- read_csv("../../import_data/2-5_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -57,7 +56,7 @@ m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-adult <- read_csv("import_data/adult_size_2022_2023.csv") |> 
+adult <- read_csv("../../import_data/adult_size_2022_2023.csv") |> 
   mutate(across(1:3,factor), 
          MALE = FISH_ID, 
          FEMALE = FISH_ID, 
@@ -197,25 +196,30 @@ write.csv(sample_size_eggcount, "../../sample_size_eggcount.csv")
 ```{r}
 modelNULL <- glmmTMB(EGG_COUNT ~ 1, 
                   family=gaussian(),
-                  data =reprod.data)
+                  REML=TRUE,
+                  data =egg_df)
 
 model1 <- glmmTMB(EGG_COUNT ~ (1|CLUTCH_ORDER), 
                   family=gaussian(),
-                  data = reprod.data)
+                  REML=TRUE,
+                  data = egg_df)
 
 model2 <- glmmTMB(EGG_COUNT ~ (1|POPULATION), 
                   family=gaussian(),
-                  data = reprod.data)  
+                  REML=TRUE,
+                  data = egg_df)  
 
 model3 <- glmmTMB(EGG_COUNT ~ (1|FEMALE), 
                   family=gaussian(),
-                  data = reprod.data)
+                  REML=TRUE,
+                  data = egg_df)
 
 model4 <- glmmTMB(EGG_COUNT ~ (1|FEMALE) + (1|POPULATION), 
                   family=gaussian(),
-                  data = reprod.data)
+                  REML=TRUE,
+                  data = egg_df)
 
-AIC(modelNULL, model1, model2, model3, model4, k=3) 
+AIC(modelNULL, model1, model2, model3, model4, k=2) 
 BIC(modelNULL, model1, model2, model3, model4)
 ```
 
@@ -224,7 +228,7 @@ BIC(modelNULL, model1, model2, model3, model4)
 ## Main hypothesis
 
 ```{r}
-model1a <- glmmTMB(EGG_COUNT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(MEDIAN_EGG_SIZE, center=TRUE) + (1|FEMALE), 
+model1a <- glmmTMB(EGG_COUNT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(MEDIAN_EGG_SIZE, center=TRUE) + (1|FEMALE),                     REML=FALSE,
                     family=gaussian(), 
                     data=egg_df)
 ```
@@ -232,7 +236,14 @@ model1a <- glmmTMB(EGG_COUNT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + sca
 ## Alternative hypothesis
 
 ```{r}
-model1b <- glmmTMB(EGG_COUNT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) + scale(MEDIAN_EGG_SIZE, center=TRUE) +  (1|FEMALE), 
+model1b <- glmmTMB(EGG_COUNT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(MEDIAN_EGG_SIZE, center=TRUE) + (1|FEMALE),
+                   dispformula = ~TEMPERATURE,
+                   REML=FALSE,
+                   family=gaussian(),
+                   data=egg_df)
+
+model1c <- glmmTMB(EGG_COUNT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) + scale(MEDIAN_EGG_SIZE, center=TRUE) +  (1|FEMALE), 
+                    REML=FALSE, 
                     family=gaussian(), 
                     data=egg_df)
 ```
@@ -240,8 +251,18 @@ model1b <- glmmTMB(EGG_COUNT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + sca
 ## Model selection
 
 ```{r}
-AICc(model1a, model1b, k=5) 
+AICc(model1a, model1b,model1c, k=2) 
 ```
+
+# Final model 
+
+```{r}
+model1a <- glmmTMB(EGG_COUNT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(MEDIAN_EGG_SIZE, center=TRUE) + (1|FEMALE),
+                   REML=TRUE,
+                   family=gaussian(),
+                   data=egg_df)
+```
+
 
 # Model validation {.tabset}
 
@@ -256,7 +277,7 @@ model1a |> testResiduals(plot=T)
 
 ## performance 
 
-```{r}
+```{r fig.height=10, fig.width=8}
 check_model(model1a, detrend=FALSE)
 ``` 
 
@@ -264,18 +285,20 @@ check_model(model1a, detrend=FALSE)
 
 # Partial effect plots
 
-```{r}
-model1a |> ggemmeans(~MASS_FEMALE) |> 
+```{r echo=FALSE, fig.height=6, fig.width=12}
+partial.plot1 <- model1a |> ggemmeans(~MASS_FEMALE) |> 
   plot() 
 
-model1a |> ggemmeans(~TEMPERATURE) |> 
+partial.plot2 <- model1a |> ggemmeans(~TEMPERATURE) |> 
   plot()
 
-model1a |> ggemmeans(~MEDIAN_EGG_SIZE) |> 
+partial.plot3 <- model1a |> ggemmeans(~MEDIAN_EGG_SIZE) |> 
   plot() 
 
-model1a |> ggemmeans(~MASS_FEMALE|TEMPERATURE) |> 
-  plot()
+partial.plot4 <- model1a |> ggemmeans(~MASS_FEMALE|TEMPERATURE) |> 
+  plot() 
+
+partial.plot1 + partial.plot2 + partial.plot3 + partial.plot4 + plot_layout(ncol=2)
 ``` 
 
 # Model investigation {.tabset}
@@ -310,13 +333,16 @@ model1a |> r2_nakagawa()
 model1a |> emmeans(~TEMPERATURE, type ="response")
 model1a |> emmeans(~TEMPERATURE, type ="response") |> pairs() |> summary() 
 ```
+```{r}
+eggcount.emmeans.df <- model1a |> emmeans(~TEMPERATURE, type ="response") |> as.data.frame()
+```
 
 
 ## {-} 
 
 # Summary figure 
 
-```{r warning=FALSE}
+```{r warning=FALSE, message =FALSE, fig.height=5, fig.width=10}
 egg_df <- egg_df |> drop_na(EGG_COUNT, MASS_FEMALE, MEDIAN_EGG_SIZE)
 egg.emm <- emmeans(model1a, ~ MASS_FEMALE*TEMPERATURE, 
                  at =list(MASS_FEMALE=seq(from =min(egg_df$MASS_FEMALE), to =max(egg_df$MASS_FEMALE), by=.25)))
@@ -355,10 +381,27 @@ eggcount.plot <- ggplot(data = eggcount.df, aes(x=MASS_FEMALE, y=emmean)) +
   scale_y_continuous(limits = c(0,1000), breaks=seq(0, 1000, 100)) +
   facet_wrap(~TEMPERATURE)+
   xlab("MATERNAL MASS (g)") + 
-  ylab("Clutch size") + 
+   ylab(bquote(`EGG COUNT`)) + 
   ggtitle("Maternal-clutch size relationship") +
   theme_classic() + 
   theme(legend.position = "none")
+
+eggcount.plot2 <- ggplot(eggcount.obs.summarize, aes(x=TEMPERATURE, y=mean.eggcount, color=TEMPERATURE)) + 
+  geom_pointrange(data=eggcount.emmeans.df, 
+                  aes(x=TEMPERATURE, 
+                      y=emmean, 
+                      ymin=asymp.LCL, 
+                      ymax=asymp.UCL), 
+                  size = 1) + 
+  geom_jitter(width=0.05, 
+              alpha=0.3) +  
+  scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
+  scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
+  scale_y_continuous(limits = c(0,1000), breaks=seq(0, 1000, 100)) +
+  theme_classic() + 
+  ylab(bquote(`EGG COUNT`)) + 
+  theme(legend.position = c(0.8,0.85), 
+                                legend.box.background = element_rect(color = "black", size=2))
 
 eggcount.density <- ggdensity(eggcount.obs, x="Fit", 
           color = "TEMPERATURE", 
@@ -371,49 +414,13 @@ eggcount.density <- ggdensity(eggcount.obs, x="Fit",
   theme(legend.position = c(0.7,0.9), 
                                 legend.box.background = element_rect(color = "black", size=1.5))
 
-eggcount.plot.final <-eggcount.plot + eggcount.density + 
+eggcount.plot.final <-eggcount.plot + eggcount.plot2 + 
   plot_layout(guides = "collect" & theme(legend.position = "bottom"), 
               widths = c(2,1)); eggcount.plot.final
 ```
-# delete below
-# slopes
 
-```{r eval=FALSE, echo=FALSE}
-add.df <- split(eggcount.obs.summarize, eggcount.obs.summarize$TEMPERATURE) |> 
-  map(~lm(mean.eggcount ~ mean.mass.female, data=.)) |> 
-  map(summary) |> 
-  map_dbl("r.squared") |> 
-  as.data.frame()
-
-add.df <- add.df |>
-  mutate(TEMPERATURE = row.names(add.df)) |>
-  rename(r.sqaured =names(add.df)[1]) 
-
-df.results.eggcount <- eggcount.obs.summarize |> 
-  group_by(TEMPERATURE) |> 
-  do({ 
-    mod = lm(scale(mean.eggcount) ~ mean.mass.female, data = .) 
-    data.frame(group = "egg_count", 
-               Slope = coef(mod)[2], 
-               Heritability = coef(mod)[2]*2)
-    }) |> 
-  as.data.frame() |> 
-  mutate(Heritability = case_when(Heritability <=0 ~ 0, 
-                                  TRUE ~ Heritability)) |> 
-  inner_join(add.df, by="TEMPERATURE"); df.results.eggcount
-``` 
-
-# variation among clutches
-```{r eval=TRUE, echo=TRUE}
-cv_among <- eggcount.obs |> 
-  distinct(FEMALE, .keep_all=TRUE) |> 
-  group_by(TEMPERATURE) |> 
-  mutate(mean_among =mean(Fit), 
-         sd_among =sd(Fit), 
-         cv_among =(sd_among/mean_among)*100) |> 
-  ungroup() |> 
-  distinct(cv_among, .keep_all = T) |> 
-  select(c("TEMPERATURE","cv_among", "mean_among","sd_among")) |> 
-  arrange(as.numeric(TEMPERATURE))
-cv_among
+## save plot 
+```{r warning=FALSE, message =FALSE, eval=FALSE}
+ggsave("./Figure_files/eggcount_plot.pdf", eggcount.plot.final, height=5, width=10)
 ```
+

@@ -1,6 +1,6 @@
 ---
 title: '02A. Maternal Effects and Reproduction: Reproductive output'
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -38,16 +38,15 @@ library(patchwork) #aligning plots
 # Import data
 
 ```{r message=FALSE, warning=FALSE}
-setwd("C:/Users/elliott/OneDrive/jc527762/PhD dissertation/Data/Chapter3_Heritability_ARCHIVED")
-egg <- read_csv("import_data/egg_size_data_2022_2023.csv") |> 
+egg <- read_csv("../../import_data/egg_size_data_2022_2023.csv") |> 
   mutate(across(1:14,factor))  |> 
   select(!c(NOTES,...18, IMAGE))   
 
-reprod.data <- read_csv("import_data/clutch_data_2022_2023.csv") |> 
+reprod.data <- read_csv("../../import_data/clutch_data_2022_2023.csv") |> 
   mutate(across(c(1:7,16,23), factor))  
   
 
-m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |> 
+m2.5 <- read_csv("../../import_data/2-5_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -57,7 +56,7 @@ m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-adult <- read_csv("import_data/adult_size_2022_2023.csv") |> 
+adult <- read_csv("../../import_data/adult_size_2022_2023.csv") |> 
   mutate(across(1:3,factor), 
          MALE = FISH_ID, 
          FEMALE = FISH_ID, 
@@ -198,25 +197,30 @@ write.csv(sample_size_reprod_output, "../../sample_size_reprod_output.csv")
 ```{r}
 modelNULL <- glmmTMB(REPRODUCTIVE_OUTPUT ~ 1, 
                   family=gaussian(),
+                  REML=TRUE,
                   data =egg_df)
 
-model1 <- glmmTMB(REPRODUCTIVE_OUTPUT ~ (1|CLUTCH_ORDER), 
+model1 <- glmmTMB(REPRODUCTIVE_OUTPUT ~ (1|FEMALE), 
                   family=gaussian(),
+                  REML=TRUE,
                   data = egg_df)
 
 model2 <- glmmTMB(REPRODUCTIVE_OUTPUT ~ (1|POPULATION), 
                   family=gaussian(),
+                  REML=TRUE,
                   data = egg_df)  
 
-model3 <- glmmTMB(REPRODUCTIVE_OUTPUT ~ (1|FEMALE), 
+model3 <- glmmTMB(REPRODUCTIVE_OUTPUT ~ (1|CLUTCH_ORDER), 
                   family=gaussian(),
+                  REML=TRUE,
                   data = egg_df)
 
 model4 <- glmmTMB(REPRODUCTIVE_OUTPUT ~ (1|FEMALE) + (1|POPULATION), 
                   family=gaussian(),
+                  REML=TRUE,
                   data = egg_df)
 
-AIC(modelNULL, model1, model2, model3, model4, k=3) 
+AIC(modelNULL, model1, model2, model3, model4, k=2) 
 BIC(modelNULL, model1, model2, model3, model4)
 ```
 
@@ -227,22 +231,42 @@ BIC(modelNULL, model1, model2, model3, model4)
 ```{r}
 model1a <- glmmTMB(REPRODUCTIVE_OUTPUT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE), 
                     family=gaussian(), 
+                    REML=FALSE,
                     data=egg_df)
 ```
 
 ## Alternative hypothesis
 
 ```{r}
-model1b <- glmmTMB(REPRODUCTIVE_OUTPUT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) + scale(MEDIAN_EGG_SIZE, center=TRUE) +  (1|FEMALE), 
+model1b <- glmmTMB(REPRODUCTIVE_OUTPUT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE), 
                     family=gaussian(), 
+                   dispformula = ~TEMPERATURE,
+                    REML=FALSE,
+                    data=egg_df)
+
+model1c <- glmmTMB(REPRODUCTIVE_OUTPUT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) + scale(MEDIAN_EGG_SIZE, center=TRUE) +  (1|FEMALE), 
+                    family=gaussian(), 
+                    REML =FALSE, 
                     data=egg_df)
 ```
+
 
 ## Model selection
 
 ```{r}
-AICc(model1a, model1b, k=5) 
+AICc(model1a, model1b,model1c, k=5) 
 ```
+
+## Final model 
+
+```{r}
+model1a <- glmmTMB(REPRODUCTIVE_OUTPUT ~ scale(MASS_FEMALE, center=TRUE)*TEMPERATURE + (1|FEMALE), 
+                    family=gaussian(), 
+                    REML=TRUE,
+                    data=egg_df)
+```
+
+
 
 # Model validation {.tabset}
 
@@ -304,6 +328,11 @@ model1a |> r2_nakagawa()
 
 ## {-}  
 
+```{r}
+reprod.emmeans.df <- model1a |> emmeans(~TEMPERATURE, type ="response") |> as.data.frame()
+```
+
+
 # Summary figure 
 
 ```{r warning=FALSE}
@@ -346,10 +375,27 @@ routput.plot <- ggplot(data = routput.df, aes(x=MASS_FEMALE, y=emmean)) +
   scale_y_continuous(limits = c(0,40), breaks=seq(0, 40, 10)) +
   facet_wrap(~TEMPERATURE)+ 
   xlab("MATERNAL MASS (g)") + 
-  ylab("Reproductive out") + 
+  ylab("Reproductive output") + 
   ggtitle("Maternal-Reproductive output relationship") +
   theme_classic() + 
   theme(legend.position = "none")
+
+routput.plot2 <- ggplot(routput.obs.summarize, aes(x=TEMPERATURE, y=mean.routput, color=TEMPERATURE)) + 
+  geom_pointrange(data=reprod.emmeans.df, 
+                  aes(x=TEMPERATURE, 
+                      y=emmean, 
+                      ymin=asymp.LCL, 
+                      ymax=asymp.UCL), 
+                  size = 1) + 
+  geom_jitter(width=0.05, 
+              alpha=0.3) +  
+  scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
+  scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
+  scale_y_continuous(limits = c(0,40), breaks=seq(0, 40, 10)) +
+  theme_classic() + 
+  ylab("Reproductive output") +   
+  theme(legend.position = c(0.8,0.85), 
+                                legend.box.background = element_rect(color = "black", size=2))
 
 routput.density <- ggdensity(routput.obs.summarize, x="mean.routput", 
           color = "TEMPERATURE", 
@@ -363,50 +409,10 @@ routput.density <- ggdensity(routput.obs.summarize, x="mean.routput",
   theme(legend.position = c(0.7,0.9), 
                                 legend.box.background = element_rect(color = "black", size=1.5))
 
-routput.plot.final <-routput.plot + routput.density + 
+routput.plot.final <-routput.plot + routput.plot2 + 
   plot_layout(guides = "collect" & theme(legend.position = "bottom"), 
               widths = c(2,1)); routput.plot.final
 ```
 
-# slopes
-
-```{r}
-add.df <- split(routput.obs.summarize, routput.obs.summarize$TEMPERATURE) |> 
-  map(~lm(mean.routput ~ mean.mass.female, data=.)) |> 
-  map(summary) |> 
-  map_dbl("r.squared") |> 
-  as.data.frame()
-
-add.df <- add.df |>
-  mutate(TEMPERATURE = row.names(add.df)) |>
-  rename(r.sqaured =names(add.df)[1]) 
-
-df.results.routput <- routput.obs.summarize |> 
-  group_by(TEMPERATURE) |> 
-  do({ 
-    mod = lm(mean.routput ~ mean.mass.female, data = .) 
-    data.frame(group = "egg_count", 
-               Slope = coef(mod)[2], 
-               Heritability = coef(mod)[2]*2)
-    }) |> 
-  as.data.frame() |> 
-  mutate(Heritability = case_when(Heritability <=0 ~ 0, 
-                                  TRUE ~ Heritability)) |> 
-  inner_join(add.df, by="TEMPERATURE"); df.results.routput
-``` 
 
 
-# variation among clutches
-```{r}
-cv_among <- routput.obs |> 
-  distinct(FEMALE, .keep_all=TRUE) |> 
-  group_by(TEMPERATURE) |> 
-  mutate(mean_among =mean(Fit), 
-         sd_among =sd(Fit), 
-         cv_among =(sd_among/mean_among)*100) |> 
-  ungroup() |> 
-  distinct(cv_among, .keep_all = T) |> 
-  select(c("TEMPERATURE","cv_among")) |> 
-  arrange(as.numeric(TEMPERATURE))
-cv_among
-```

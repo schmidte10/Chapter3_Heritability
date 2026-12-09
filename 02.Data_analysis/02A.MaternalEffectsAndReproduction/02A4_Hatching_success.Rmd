@@ -1,6 +1,6 @@
 ---
 title: '02A. Maternal Effects and Reproduction: Hatching success'
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -38,16 +38,15 @@ library(patchwork) #aligning plots
 # Import data
 
 ```{r message=FALSE, warning=FALSE}
-setwd("C:/Users/elliott/OneDrive/jc527762/PhD dissertation/Data/Chapter3_Heritability_ARCHIVED")
-egg <- read_csv("import_data/egg_size_data_2022_2023.csv") |> 
+egg <- read_csv("../../import_data/egg_size_data_2022_2023.csv") |> 
   mutate(across(1:14,factor))  |> 
   select(!c(NOTES,...18, IMAGE))   
 
-reprod.data <- read_csv("import_data/clutch_data_2022_2023.csv") |> 
+reprod.data <- read_csv("../../import_data/clutch_data_2022_2023.csv") |> 
   mutate(across(c(1:7,16,23), factor))  
   
 
-m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |> 
+m2.5 <- read_csv("../../import_data/2-5_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -57,7 +56,7 @@ m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-adult <- read_csv("import_data/adult_size_2022_2023.csv") |> 
+adult <- read_csv("../../import_data/adult_size_2022_2023.csv") |> 
   mutate(across(1:3,factor), 
          MALE = FISH_ID, 
          FEMALE = FISH_ID, 
@@ -105,7 +104,7 @@ m2.5_df <- m2.5_df_all |>
          SL_MIDPOINT =coalesce(SL_MIDPOINT, SL_MALE)) 
 
 clutches <- reprod.data |> filter(PROJECT_CODE %in% c("1","3","5","7")) |>
-  select(CLUTCH_NUMBER)
+  select(CLUTCH_NUMBER, HATCHLINGS)
 
 egg_df_all <- egg |> 
   left_join(select(adult, c("MALE", "SL", "MASS")), 
@@ -185,8 +184,24 @@ model1 <- glmmTMB(HATCHING_SUCCESS ~ (1|FEMALE),
                   family=gaussian(),
                   data = egg_df)
 
-AIC(modelNULL, model1, k=2) 
-BIC(modelNULL, model1)
+model2 <- glmmTMB(HATCHING_SUCCESS ~ (1|POPULATION), 
+                  family=gaussian(),
+                  REML=TRUE,
+                  data = egg_df)  
+
+model3 <- glmmTMB(HATCHING_SUCCESS ~ (1|CLUTCH_ORDER), 
+                  family=gaussian(),
+                  REML=TRUE,
+                  data = egg_df)
+
+
+model4 <- glmmTMB(HATCHING_SUCCESS ~ (1|FEMALE) + (1|POPULATION), 
+                  family=gaussian(),
+                  REML=TRUE,
+                  data = egg_df)
+
+AIC(modelNULL, model1, model2, model3, model4, k=2) 
+BIC(modelNULL, model1, model2, model3, model4)
 ```
 
 # Fit fixed factors
@@ -194,38 +209,48 @@ BIC(modelNULL, model1)
 ## Main hypothesis
 
 ```{r}
-model1a <- glmmTMB(HATCHING_SUCCESS ~ TEMPERATURE + scale(MASS_FEMALE, center=TRUE) + (1|FEMALE), 
+model1a <- glmmTMB(HATCHING_SUCCESS ~ TEMPERATURE * scale(MASS_FEMALE, center=TRUE) + (1|FEMALE), 
                     family=beta_family(), 
+                   REML =FALSE,
                     data=egg_df)
 ```
 
 ## Alternative hypothesis
 
 ```{r}
-model1b <- glmmTMB(HATCHING_SUCCESS ~ TEMPERATURE + scale(MASS_FEMALE, center=TRUE) + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) + scale(MEDIAN_EGG_SIZE, center=TRUE) +  (1|FEMALE), 
-                    family=beta_family(), 
-                    data=egg_df)
-
-model1c <- glmmTMB(HATCHING_SUCCESS ~ TEMPERATURE * scale(MASS_FEMALE, center=TRUE) +  (1|FEMALE), 
-                    family=beta_family(), 
-                    data=egg_df)
+model1b <- glmmTMB(HATCHING_SUCCESS ~ TEMPERATURE + scale(MASS_FEMALE, center=TRUE) + (1|FEMALE),
+                   family=beta_family(),
+                   dispformula = ~TEMPERATURE,
+                   REML =FALSE,
+                   data=egg_df) 
 ```
 
 ## Model selection
 
 ```{r}
-AICc(model1a, model1b, model1c, k=5) 
+AICc(model1a, model1b,  k=2) 
 ```
+
+## Final model 
+
+```{r}
+model1b <- glmmTMB(HATCHING_SUCCESS ~ TEMPERATURE * scale(MASS_FEMALE, center=TRUE) + (1|FEMALE),
+                   family=beta_family(),
+                   dispformula = ~TEMPERATURE,
+                   REML =TRUE,
+                   data=egg_df)
+```
+
 
 # Model validation {.tabset}
 
 ## DHARMa
 
 ```{r}
-model1a |> 
+model1b |> 
   simulateResiduals(plot=TRUE)  
 
-model1a |> testResiduals(plot=T) 
+model1b |> testResiduals(plot=T) 
 ``` 
 
 ## {-}
@@ -233,10 +258,10 @@ model1a |> testResiduals(plot=T)
 # Partial effect plots
 
 ```{r}
-model1a |> ggemmeans(~MASS_FEMALE) |> 
+model1b |> ggemmeans(~MASS_FEMALE) |> 
   plot() 
 
-model1a |> ggemmeans(~TEMPERATURE) |> 
+model1b |> ggemmeans(~TEMPERATURE) |> 
   plot()
 ``` 
 
@@ -245,31 +270,31 @@ model1a |> ggemmeans(~TEMPERATURE) |>
 ## Summary
 
 ```{r}
-model1a |> summary()
+model1b |> summary()
 ```
 
 ## Anova
 
 ```{r}
-model1a |> Anova()
+model1b |> Anova()
 ```
 
 ## Confint
 
 ```{r}
-model1a |> confint()
+model1b |> confint()
 ```
 
 ## r-squared
 
 ```{r}
-model1a |> r2_nakagawa()
+model1b |> r2_nakagawa()
 ```
 # Post-hoc 
 
 ```{r}
-model1a |> emmeans(~TEMPERATURE, type ="response")
-model1a |> emmeans(~TEMPERATURE, type ="response") |> pairs() |> summary() 
+model1b |> emmeans(~TEMPERATURE, type ="response")
+model1b |> emmeans(~TEMPERATURE, type ="response") |> pairs() |> summary() 
 ```
 
 ## {-}   
@@ -278,14 +303,14 @@ model1a |> emmeans(~TEMPERATURE, type ="response") |> pairs() |> summary()
 
 ```{r warning=FALSE}
 egg_df <- egg_df |> drop_na(HATCHING_SUCCESS, MASS_FEMALE)
-egg.emm <- emmeans(model1a, ~ MASS_FEMALE*TEMPERATURE, 
+egg.emm <- emmeans(model1b, ~ MASS_FEMALE*TEMPERATURE, 
                  at =list(MASS_FEMALE=seq(from =min(egg_df$MASS_FEMALE), to =max(egg_df$MASS_FEMALE), by=.25)))
 
 hs.df <- as.data.frame(egg.emm)
 
 hs.obs <- egg_df |> 
-  mutate(Pred =predict(model1a, re.form=NULL, type ='response'), 
-         Resid =residuals(model1a, type ='response'), 
+  mutate(Pred =predict(model1b, re.form=NULL, type ='response'), 
+         Resid =residuals(model1b, type ='response'), 
          Fit =Pred+Resid) 
 
 hs.obs.summarize <-  hs.obs |> 
@@ -329,5 +354,32 @@ hs.plot2 <- ggplot(hs.obs.summarize, aes(x=TEMPERATURE, y=mean.hs, color=TEMPERA
   ylab("") + 
   theme(legend.position = c(0.8,0.9), 
                                 legend.box.background = element_rect(color = "black", size=2)); hs.plot2
+```
+
+# Variation among clutches 
+
+```{r}
+cv_among <- hs.obs |> 
+  group_by(TEMPERATURE) |> 
+  mutate(mean =mean(Fit), 
+         sd =sd(Fit),
+         cv_among =(sd/mean)) |> 
+  ungroup() |> 
+  distinct(cv_among, .keep_all = T) |> 
+  select(c("TEMPERATURE","cv_among")) |> 
+  arrange(TEMPERATURE) |> 
+   mutate(
+    TEMPERATURE = factor(TEMPERATURE, 
+                         levels = c(30, 28.5, 27))
+  )
+  
+
+##final cv values
+cv_among2 <- data.frame(x=c("30v27","30v28","28v27"))
+cv_among2$cv_among[1] =log(cv_among$cv_among[3]/cv_among$cv_among[1]) 
+cv_among2$cv_among[2] =log(cv_among$cv_among[3]/cv_among$cv_among[2]) 
+cv_among2$cv_among[3] =log(cv_among$cv_among[2]/cv_among$cv_among[1]) 
+
+cv_among2
 ```
 

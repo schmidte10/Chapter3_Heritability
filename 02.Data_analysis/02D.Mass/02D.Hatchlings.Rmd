@@ -1,6 +1,6 @@
 ---
 title: '02D.Mass:Hatchlings'
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -36,11 +36,15 @@ library(patchwork) # joining plots
 # Import data
 
 ```{r message=FALSE, warning=FALSE}
-hatch <- read_csv("import_data/hatchling_size_data_2022_2023.csv") |> 
+hatch <- read_csv("../../import_data/hatchling_size_data_2022_2023.csv") |> 
   mutate(across(1:21,factor)) |> 
   drop_na(MASS)
 
-m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |> 
+reprod.data <- read_csv("../../import_data/clutch_data_2022_2023.csv") |> 
+  mutate(across(c(1:7,16,23), factor))  |> 
+  mutate(PROJECT_CODE =factor(PROJECT_CODE))
+
+m2.5 <- read_csv("../../import_data/2-5_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -50,7 +54,7 @@ m2.5 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-adult <- read_csv("import_data/adult_size_2022_2023.csv") |> 
+adult <- read_csv("../../import_data/adult_size_2022_2023.csv") |> 
   mutate(across(1:3,factor), 
          MALE = FISH_ID, 
          FEMALE = FISH_ID, 
@@ -88,7 +92,7 @@ hatch_df_all <- hatch |>
          MASS_MIDPOINT = (MASS_MALE+MASS_FEMALE)/2) |> 
   rename(MASS =MASS.x) |> 
   filter(MASS <0.05)|> 
-  drop_na(MASS_MALE)
+  drop_na(MASS_MALE) 
 
 hatch_df <- hatch_df_all |>
   group_by(CLUTCH_NUMBER) |> 
@@ -99,8 +103,26 @@ hatch_df <- hatch_df_all |>
   distinct() |> 
   mutate(MASS_MIDPOINT =coalesce(MASS_MIDPOINT, MASS_MALE), 
          SL_MIDPOINT =coalesce(SL_MIDPOINT, SL_MALE)) |> 
-  drop_na(MASS_MALE)
+  drop_na(MASS_MALE) 
+
+clutches <- reprod.data |> filter(PROJECT_CODE %in% c("1","3","5","7")) |>
+  select(CLUTCH_NUMBER)
+
+hatch_df_all <- clutches |> 
+  inner_join(hatch_df_all, by="CLUTCH_NUMBER")|> 
+  droplevels()
 ```
+
+# Descriptive statistics 
+
+```{r}
+sample_size_hatchmass <- hatch_df_all  |> 
+  group_by(TEMPERATURE, MALE, FEMALE, POPULATION, CLUTCH_NUMBER) |> 
+  summarise(n =n(), .groups = "drop"); sample_size_hatchmass
+
+write.csv(sample_size_hatchmass, "../../sample_size_hatchmass.csv")
+```
+
 
 # Models
 
@@ -108,20 +130,28 @@ hatch_df <- hatch_df_all |>
 ```{r}
 modelNULL <- glmmTMB(MASS ~ 1, 
                   family=gaussian(),
+                  REML =TRUE,
                   data =hatch_df_all)
 
 model1 <- glmmTMB(MASS ~ (1|MALE), 
                   family=gaussian(),
+                  REML =TRUE,
                   data = hatch_df_all)
 
-AIC(modelNULL, model1) 
-BIC(modelNULL, model1)
+model2 <- glmmTMB(MASS ~ (1|MALE/CLUTCH_NUMBER), 
+                  family=gaussian(),
+                  REML=TRUE,
+                  data = hatch_df_all)
+
+AIC(modelNULL, model1, model2) 
+BIC(modelNULL, model1, model2) 
 ```
 
 ## Main hypothesis
 
 ```{r}
-model1a <- glmmTMB(MASS ~ scale(MASS_MALE, center=TRUE)*TEMPERATURE + (1| MALE),                     
+model1a <- glmmTMB(MASS ~ scale(MASS_MALE)*TEMPERATURE + (1| MALE/CLUTCH_NUMBER),
+                   REML =FALSE,
                    family=gaussian(), 
                    data=hatch_df_all)
 ```
@@ -129,40 +159,49 @@ model1a <- glmmTMB(MASS ~ scale(MASS_MALE, center=TRUE)*TEMPERATURE + (1| MALE),
 ## Alternative hypothesis
 
 ```{r}
-model1b <- glmmTMB(MASS ~ scale(MASS_MALE, center=TRUE)*TEMPERATURE + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) +(1| MALE),
-                   family=gaussian(link="identity"), 
-                   data=hatch_df_all)
-
-model1b.log <- glmmTMB(MASS ~ scale(MASS_MALE, center=TRUE)*TEMPERATURE + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) +(1| MALE),
-                   family=gaussian(link="log"), 
-                   data=hatch_df_all)
-
-model1c <- glmmTMB(MASS ~ scale(MASS_MALE, center=TRUE)*TEMPERATURE + scale(as.numeric(DAYS_IN_TREATMENT), center=TRUE) +(1| MALE),
+model1b <- glmmTMB(MASS ~ 1+ scale(MASS_MALE)*TEMPERATURE +(1| MALE/CLUTCH_NUMBER),
                    family=gaussian(link="log"),
+                   REML =FALSE,
+                   data=hatch_df_all)
+
+model1c <- glmmTMB(MASS ~ 1+ scale(MASS_MALE)*TEMPERATURE +(1| MALE/CLUTCH_NUMBER),
+                   family=gaussian(),
                    dispformula = ~TEMPERATURE,
+                   REML =FALSE,
                    data=hatch_df_all)
 ```
 
 ## Model selection
 
 ```{r}
-AIC(model1a, model1b,model1b.log,model1c, k=4) 
+AIC(model1a, model1b, model1c, k=2) 
+BIC(model1a, model1b, model1c) 
 ``` 
+
+# Final model 
+```{r}
+model1a <- glmmTMB(MASS ~ scale(MASS_MALE)*TEMPERATURE + (1| MALE/CLUTCH_NUMBER),
+                   REML =TRUE,
+                   family=gaussian(), 
+                   data=hatch_df_all)
+```
+
+
 
 # Model validation {.tabset}
 
 ## DHARMa
 
 ```{r}
-model1c |> 
+model1a |> 
   simulateResiduals(plot=TRUE)  
 
-model1c |> testResiduals(plot=T) 
+model1a |> testResiduals(plot=T) 
 ```
 
 ## performance 
-```{r}
-check_model(model1c, detrend =FALSE)
+```{r fig.height=12, fig.width=8}
+performance::check_model(model1a, detrend =FALSE)
 ``` 
 
 ## {-}  
@@ -170,14 +209,12 @@ check_model(model1c, detrend =FALSE)
 # Partial effect plots
 
 ```{r warning=FALSE, message=FALSE}
-model1c |> ggemmeans(~MASS_MALE|TEMPERATURE) |> 
-  plot(add.data =TRUE) 
+model1a |> ggemmeans(~MASS_MALE|TEMPERATURE) |> 
+  plot() 
 
-model1c |> ggemmeans(~TEMPERATURE) |> 
-  plot(add.data =TRUE)  
+model1a |> ggemmeans(~TEMPERATURE) |> 
+  plot()  
 
-model1c |> ggemmeans(~DAYS_IN_TREATMENT) |> 
-  plot(add.data =TRUE) 
 ```
 
 # Model investigation {.tabset}
@@ -185,25 +222,44 @@ model1c |> ggemmeans(~DAYS_IN_TREATMENT) |>
 ## Summary
 
 ```{r}
-model1c |> summary()
+model1a |> summary()
 ```
 
 ## Anova
 
 ```{r}
-model1c |> Anova()
+model1a |> Anova()
 ```
 
 ## Confint
 
 ```{r}
-model1c |> confint()
+model1a |> confint()
 ```
 
 ## r-squared
 
 ```{r}
-# NULL
+r2_nakagawa(model1a)
+```
+
+## emtrends 
+
+```{r}
+slopes <- emtrends(
+  model1a,
+  ~ TEMPERATURE,
+  var = "MASS_MALE"
+)
+summary(pairs(slopes), infer = TRUE, adjust ="tukey")
+```
+
+
+## heritability
+```{r}
+slopes_df <- as.data.frame(summary(slopes)) |> 
+  mutate(h2 =MASS_MALE.trend*2) 
+slopes_df |> select("TEMPERATURE", "MASS_MALE.trend", "h2")
 ```
 
 ## {-} 
@@ -213,25 +269,29 @@ model1c |> confint()
 ## emmeans 
 
 ```{r}
-model1c |> emmeans(pairwise ~ TEMPERATURE, type="response") 
+model1a |> emmeans(pairwise ~ TEMPERATURE, type="response")  
+
+hatch.emmeans.df <- model1a |> emmeans(pairwise ~ TEMPERATURE, type="response") |> 
+  as.data.frame() |> 
+  slice(1:3)
 ```
 
 ```{r}
-model1c |> emtrends(var = "MASS_MALE", type="response") |> summary()
-model1c |> emtrends(var = "MASS_MALE", type="response") |> pairs() |>  summary() 
+model1a |> emtrends(var = "MASS_MALE", type="response") |> summary()
+model1a |> emtrends(var = "MASS_MALE", type="response") |> pairs() |>  summary() 
 ``` 
 
 # Summary figure
 
 ```{r fig.height = 8, fig.width=12}
-hatch.mass <- emmeans(model1c, ~ MASS_MALE*TEMPERATURE, type="response",
+hatch.mass <- emmeans(model1a, ~ MASS_MALE*TEMPERATURE, type="response",
                  at =list(MASS_MALE=seq(from =min(hatch_df$MASS_MALE), to =max(hatch_df$MASS_MALE), by=.1)))
 
 hatch.mass.df <- as.data.frame(hatch.mass)
 
 hatch.mass.obs <- drop_na(hatch_df_all, MASS_MALE) |> 
-  mutate(Pred =predict(model1c, re.form=NA, type ='response'), 
-         Resid =residuals(model1c, type ='response'), 
+  mutate(Pred =predict(model1a, re.form=NULL, type ='response'), 
+         Resid =residuals(model1a, type ='response'), 
          Fit =Pred+Resid) 
 
 hatch.mass.obs.summarize <-  hatch.mass.obs |> 
@@ -245,11 +305,7 @@ hatch.mass.obs.summarize <-  hatch.mass.obs |>
          upper.ci.mass =mean.mass + qt(1-(0.05/2), n.mass -1) * se.mass) |> 
   ungroup()
 
-hatch.mass.obs.summarize2 <- hatch.mass.obs.summarize |> 
-  group_by(TEMPERATURE) |> 
-  mutate(temp_mean =mean(mean.mass), 
-         temp_sd =sd(mean.mass)) |> 
-  distinct(temp_mean, .keep_all = TRUE)
+
 
 mod = lm(mean.mass ~ mean.mass.male*TEMPERATURE,  
          data =hatch.mass.obs.summarize)
@@ -258,7 +314,7 @@ mod.mass <- emmeans(mod, ~ mean.mass.male*TEMPERATURE,
                  at =list(mean.mass.male=seq(from =min(hatch.mass.obs.summarize$mean.mass.male), to =max(hatch.mass.obs.summarize$mean.mass.male), by=.25))) |> as.data.frame()
 
 
-hatch.plot <- ggplot(data = hatch.mass.df, aes(x=MASS_MALE, y=response)) + 
+hatch.plot.mass <- ggplot(data = hatch.mass.df, aes(x=MASS_MALE, y=response)) + 
   stat_smooth(data=hatch.mass.obs.summarize, aes(x =mean.mass.male, 
                                                   y =mean.mass, color=TEMPERATURE), 
               method = "lm", 
@@ -268,24 +324,25 @@ hatch.plot <- ggplot(data = hatch.mass.df, aes(x=MASS_MALE, y=response)) +
                                ymin=lower.CL, ymax=upper.CL, fill=TEMPERATURE), alpha=0.5) +
   geom_pointrange(data = hatch.mass.obs.summarize, aes(x =mean.mass.male, 
                                                   y =mean.mass, 
-                                                  ymin =lower.ci.mass, 
-                                                  ymax =upper.ci.mass, 
+                                                  ymin =mean.mass -sd.mass, 
+                                                  ymax =mean.mass +sd.mass, 
                                                   color = TEMPERATURE)) +  
   scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
   scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
   facet_wrap(~TEMPERATURE)+
   scale_y_continuous(limits = c(0,0.01), breaks = seq(0,0.01,by=0.001))+
-  xlab("PARENTAL MASS (mm)") + 
-  ylab("OFFSPRING STANDARD LENGTH (mm)") + 
-  ggtitle("Offspring-male relationship: hatchlings") +
+  scale_x_continuous(limits =c(20,65), breaks =seq(20,60, by=10)) +
+  xlab("PARENTAL MALE MASS (g)") + 
+  ylab("OFFSPRING MASS (g)") + 
+  #ggtitle("Offspring-male relationship: hatchlings") +
   theme_classic()+theme(legend.position = 'none')
 
 hatch.plot2 <- ggplot(hatch.mass.obs.summarize, aes(x=TEMPERATURE, y=mean.mass, color=TEMPERATURE)) + 
-  geom_pointrange(data=hatch.mass.obs.summarize2, 
+  geom_pointrange(data=hatch.emmeans.df, 
                   aes(x=TEMPERATURE, 
-                      y=temp_mean, 
-                      ymin=temp_mean - temp_sd, 
-                      ymax=temp_mean + temp_sd), 
+                      y=emmean, 
+                      ymin=asymp.LCL, 
+                      ymax=asymp.UCL), 
                   size = 1) + 
   geom_jitter(width=0.05, 
               alpha=0.3) +  
@@ -297,10 +354,16 @@ hatch.plot2 <- ggplot(hatch.mass.obs.summarize, aes(x=TEMPERATURE, y=mean.mass, 
   theme(legend.position = c(0.8,0.9), 
                                 legend.box.background = element_rect(color = "black", size=2))
 
-hatch.plot.final <-hatch.plot + hatch.plot2 + 
+hatch.plot.final <-hatch.plot.mass + hatch.plot2 + 
   plot_layout(guides = "collect" & theme(legend.position = "bottom"), 
               widths = c(2,1)); hatch.plot.final
 ```
+
+```{r}
+ggsave("../../Figure_files/mass_hatching.pdf", plot=hatch.plot.final, height=5, width=10)
+```
+
+
 
 ```{r eval=FALSE, echo=FALSE}
 hatch.density <- ggdensity(hatch.mass.obs, x="Fit", 
@@ -316,87 +379,75 @@ hatch.density <- ggdensity(hatch.mass.obs, x="Fit",
   theme(legend.position = c(0.7,0.9), 
                                 legend.box.background = element_rect(color = "black", size=2))
 
-hatch.plot.final <-hatch.plot + hatch.density + 
+hatch.plot.final <-hatch.plot.mass + hatch.density + 
   plot_layout(guides = "collect" & theme(legend.position = "bottom"), 
               widths = c(2,1)); hatch.plot.final
 
 ``` 
 
-# Slopes
+
+# Among parental variation
+```{r}
+model1a1 <- glmmTMB(MEDIAN_MASS ~ scale(MASS_MALE)*TEMPERATURE + (1| MALE),
+                   REML =FALSE,
+                   family=gaussian(), 
+                   data=hatch_df)
+
+model1a2 <- glmmTMB(MEDIAN_MASS ~ scale(MASS_MALE)*TEMPERATURE + (1| MALE),
+                   REML =FALSE,
+                   dispformula = ~TEMPERATURE,
+                   family=gaussian(), 
+                   data=hatch_df)
+
+AIC(model1a1, model1a2, k=4)
+```
 
 ```{r}
-add.df <- split(hatch.mass.obs.summarize, hatch.mass.obs.summarize$TEMPERATURE) |> 
-  map(~lm(mean.mass ~ mean.mass.male, data=.)) |> 
-  map(summary) |> 
-  map_dbl("r.squared") |> 
-  as.data.frame()
+model1a2 <- glmmTMB(MEDIAN_MASS ~ scale(MASS_MALE)*TEMPERATURE + (1| MALE),
+                   REML =TRUE,
+                   dispformula = ~TEMPERATURE,
+                   family=gaussian(), 
+                   data=hatch_df)
+```
 
-add.df <- add.df |>
-  mutate(TEMPERATURE = row.names(add.df)) |>
-  rename(r.sqaured =names(add.df)[1]) 
 
-sd_values <- hatch_df_all |> group_by(TEMPERATURE) |> 
-  summarise(sd =sd(MASS), 
-            se =sd(MASS)/sqrt(nrow(hatch_df_all)), 
-            Lower.CI =mean(MASS) - qt(1-(0.05/2), nrow(hatch_df_all) -1) *se, 
-            Upper.CI =mean(MASS) + qt(1-(0.05/2), nrow(hatch_df_all) -1) *se)  
-
-df.results.1 <- hatch.mass.obs.summarize |> 
-  group_by(TEMPERATURE) |> 
-  do({ 
-    mod = lm(mean.mass ~ mean.mass.male, data = .) 
-    data.frame(group = "hatching", 
-               slope = coef(mod)[2], 
-               Heritability = coef(mod)[2]*2)
-    }) |> 
-  as.data.frame() |> 
-  mutate(Heritability = case_when(Heritability <=0 ~ 0, 
-                                  TRUE ~ Heritability)) |> 
-  inner_join(add.df, by="TEMPERATURE") |> 
-  inner_join(sd_values, by="TEMPERATURE"); df.results.1
-``` 
-
-# Within parental variation 
 
 ```{r}
-cv_within <- hatch.mass.obs |> 
+emm_disp <- emmeans(
+  model1a2,
+  ~ TEMPERATURE,
+  component = "disp"
+)
+
+exp(fixef(model1a2)$disp)
+
+disp <- exp(fixef(model1a2)$disp)
+
+variance_table <- tibble(
+  TEMPERATURE = c(27, 28.5, 30),
+  variance = c(
+    disp["(Intercept)"],
+    disp["(Intercept)"] * disp["TEMPERATURE28.5"],
+    disp["(Intercept)"] * disp["TEMPERATURE30"]
+  )
+)
+
+variance_table
+
+
+summary(pairs(emm_disp), infer = TRUE, adjust ="tukey")
+summary(pairs(emm_disp), infer = TRUE, adjust ="tukey", type="response")
+```
+
+```{r}
+cv_among <- hatch.mass.obs |> 
   group_by(MALE) |> 
   mutate(mean_value =mean(Fit), 
          sd_value =sd(Fit), 
          CV =(sd_value/mean_value) * 100) |>
   ungroup() |> 
-  select(-c("DATA_EGGS_FOUND","SAMPLE_NO","MASS","Pred","Fit","Resid")) |> 
-  distinct(MALE, .keep_all=TRUE) 
-
-ggplot(cv_within, aes(x=mean_value, y=sd_value)) + 
-  geom_point() + 
-  geom_smooth(method="lm") +  
-  ylab("sd of residuals") + 
-  xlab("mean") + 
-  theme_classic()
-
-within_var <- aov(CV ~ TEMPERATURE, 
-                  data=cv_within) 
-summary(within_var) 
-emmeans(within_var, pairwise ~TEMPERATURE) |> summary()
-
-cv_within_summ <- cv_within |> 
-  group_by(TEMPERATURE) |> 
-  mutate(mean_CV =mean(CV), 
-         mean_mean =mean(mean_value), 
-         mean_sd =mean(sd_value),
-         nsample =n()) |>
-  mutate(ser_value = sd_value/sqrt(nsample), 
-         lower.ci =mean_CV - qt(1-(0.05/2), nsample -1) * ser_value, 
-         upper.ci =mean_CV + qt(1-(0.05/2), nsample -1) * ser_value) |>
-  ungroup() |> 
-  distinct(TEMPERATURE, .keep_all=TRUE) |> 
-  select(c("TEMPERATURE","mean_CV","mean_mean","mean_sd")); cv_within_summ
-```
-
-# Among parental variation
-```{r}
-cv_among <- cv_within |> 
+  select(-c("SAMPLE_NO","MASS","Pred","Fit","Resid")) |> 
+  distinct(MALE, .keep_all=TRUE)  |> 
   group_by(TEMPERATURE) |> 
   mutate(mean_among =mean(CV), 
          sd_among =sd(CV), 
@@ -405,13 +456,5 @@ cv_among <- cv_within |>
   ungroup() |> 
   distinct(cv_among, .keep_all = T) |> 
   select(c("TEMPERATURE","cv_among","sd_among","mean_among","nsamples")) |> 
-  arrange(TEMPERATURE)
-
-##final cv values
-cv_among2 <- data.frame(x=c("27v30","28v30","27v28"))
-cv_among2$cv_among[1] =log(cv_among$cv_among[1]/cv_among$cv_among[3]) 
-cv_among2$cv_among[2] =log(cv_among$cv_among[2]/cv_among$cv_among[3]) 
-cv_among2$cv_among[3] =log(cv_among$cv_among[1]/cv_among$cv_among[2]) 
-
-cv_among; cv_among2
+  arrange(TEMPERATURE); cv_among
 ```

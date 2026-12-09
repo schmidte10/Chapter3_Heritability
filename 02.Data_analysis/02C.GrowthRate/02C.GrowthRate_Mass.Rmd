@@ -1,6 +1,6 @@
 ---
 title: "02C.GrowthRate_Mass"
-author: "Elliott Schmidt"
+author: " "
 date: "`r Sys.Date()`"
 output: 
   html_document: 
@@ -38,16 +38,15 @@ library(ggridges)
 # Import data
 
 ```{r message=FALSE, warning=FALSE}
-setwd("C:/Users/elliott/OneDrive/jc527762/PhD dissertation/Data/Chapter3_Heritability_ARCHIVED")
-hatch <- read_csv("import_data/hatchling_size_data_2022_2023.csv") |> 
+hatch <- read_csv("../../import_data/hatchling_size_data_2022_2023.csv") |> 
   mutate(across(1:21,factor)) |> 
   drop_na(MASS)
 
-reprod.data <- read_csv("import_data/clutch_data_2022_2023.csv") |> 
+reprod.data <- read_csv("../../import_data/clutch_data_2022_2023.csv") |> 
   mutate(across(c(1:7,16,23), factor))  |> 
   mutate(PROJECT_CODE =factor(PROJECT_CODE))
 
-m1 <- read_csv("import_data/1_month_size_data_2022_2023.csv") |> 
+m1 <- read_csv("../../import_data/1_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -57,7 +56,7 @@ m1 <- read_csv("import_data/1_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
            
-m2 <- read_csv("import_data/2_month_size_data_2022_2023.csv") |> 
+m2 <- read_csv("../../import_data/2_month_size_data_2022_2023.csv") |> 
   mutate(across(1:15,factor)) |> 
   mutate(STANDARD_LENGTH=LENGTH, 
          .keep = "unused") |> 
@@ -67,7 +66,7 @@ m2 <- read_csv("import_data/2_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-m3 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |> 
+m3 <- read_csv("../../import_data/2-5_month_size_data_2022_2023.csv") |> 
   mutate(across(1:14,factor)) |> 
   mutate(STANDARD_LENGTH =LENGTH, 
          .keep = "unused") |> 
@@ -77,7 +76,7 @@ m3 <- read_csv("import_data/2-5_month_size_data_2022_2023.csv") |>
   mutate(DENSITY = n()) |> 
   ungroup()
 
-adult <- read_csv("import_data/adult_size_2022_2023.csv") |> 
+adult <- read_csv("../../import_data/adult_size_2022_2023.csv") |> 
   mutate(across(1:3,factor), 
          MALE = FISH_ID, 
          FEMALE = FISH_ID, 
@@ -206,6 +205,11 @@ growth_data <- rbind(hatch_df_all, m1_df_all, m2_df_all, m3_df_all) |>
 ggplot(growth_data, aes(x=AGE_DAYS, y=MASS, color=TEMPERATURE)) + 
   geom_point() + 
   stat_smooth(method="lm")
+
+ggplot(growth_data, aes(x=AGE_DAYS, y=MASS, color=TEMPERATURE)) + 
+  geom_point() + 
+         stat_smooth(method="lm", 
+                     formula=y~poly(x,2, raw=TRUE))
 ```
 
 # Descriptive statistics 
@@ -226,61 +230,107 @@ write.csv(sample_size_growthrate_mass, "../../sample_size_growthrate_mass.csv")
 ```{r}
 modelNULL <- glmmTMB(MASS ~ 1, 
                   family=gaussian(),
+                  REML =TRUE,
                   data =growth_data)
 
 model1 <- glmmTMB(MASS ~ (1|MALE), 
                   family=gaussian(),
-                  data = growth_data)
+                  REML =TRUE,
+                  data = growth_data) 
 
-AIC(modelNULL, model1) 
-BIC(modelNULL, model1)
+model2 <- glmmTMB(MASS ~ (1|MALE/CLUTCH_NUMBER), 
+                  family=gaussian(),
+                  REML =TRUE,
+                  data = growth_data) 
+
+model3 <- glmmTMB(MASS ~ (1|MALE/CLUTCH_NUMBER/TANK), 
+                  family=gaussian(),
+                  REML =TRUE,
+                  data = growth_data) 
+
+AIC(modelNULL, model1, model2, model3, k=2) 
+BIC(modelNULL, model1, model2, model3)
 ```
 
 ## Main hypothesis
 
 ```{r}
-model1a <- glmmTMB(MASS ~ scale(as.numeric(AGE_DAYS))*TEMPERATURE + scale(DENSITY, center=TRUE) + scale(MASS_MALE, center=TRUE) + (1| MALE),
+model1a <- glmmTMB(MASS ~ scale(as.numeric(AGE_DAYS))*TEMPERATURE + scale(DENSITY) + (1| MALE/CLUTCH_NUMBER/TANK),
                    family=gaussian(), 
+                   REML =FALSE,
                    dispformula = ~AGE,
                    data=growth_data)
 
-model1a.p2 <- glmmTMB(MASS ~ poly(as.numeric(AGE_DAYS),2, raw = TRUE)*TEMPERATURE + scale(DENSITY, center=TRUE) + scale(MASS_MALE, center=TRUE) + (1| MALE),                 
-                   family=gaussian(), 
-                   dispformula = ~AGE,
-                   data=growth_data)
+
 ```
 
 ## Alternative hypothesis
 
 ```{r}
-model1b.p2 <- glmmTMB(MASS ~ poly(as.numeric(AGE_DAYS),2)*TEMPERATURE + scale(DENSITY, center=TRUE) + scale(as.numeric(PARENTAL_DAYS_IN_TREATMENT), center=TRUE) + (1| MALE),                 
+model1b <- glmmTMB(MASS ~ poly(as.numeric(AGE_DAYS),2, raw=TRUE)*TEMPERATURE + scale(DENSITY, center=TRUE) + (1| MALE/CLUTCH_NUMBER/TANK),                 
+                   family=gaussian(),
+                   REML =FALSE,
+                   dispformula = ~AGE,
+                   data=growth_data)
+
+model1b.p2 <- glmmTMB(MASS ~ poly(as.numeric(AGE_DAYS),2, raw=TRUE)*TEMPERATURE + scale(DENSITY, center=TRUE) +  scale(as.numeric(PARENTAL_DAYS_IN_TREATMENT)) + (1| MALE/CLUTCH_NUMBER/TANK),  
                    family=gaussian(), 
+                   REML =FALSE,
+                   dispformula = ~AGE,
+                   data=growth_data)
+
+model1c <- glmmTMB(MASS ~ poly(as.numeric(scale(AGE_DAYS)), 2, raw=TRUE)*TEMPERATURE + scale(DENSITY) + (1| MALE/CLUTCH_NUMBER/TANK),
+                   family=gaussian(link ="log"), 
+                   REML =FALSE,
+                   dispformula = ~AGE,
+                   data=growth_data)
+
+model1d <- glmmTMB(MASS ~ poly(as.numeric(AGE_DAYS), 2, raw=TRUE)*TEMPERATURE + scale(MASS_MALE) + scale(DENSITY) + (1| MALE/CLUTCH_NUMBER/TANK),
+                   family=gaussian(), 
+                   REML =FALSE,
+                   dispformula = ~AGE,
+                   data=growth_data)
+
+model1e <- glmmTMB(MASS ~ poly(as.numeric(scale(AGE_DAYS)),2,raw=TRUE)*TEMPERATURE + scale(DENSITY) +(1| MALE/CLUTCH_NUMBER/TANK),
+                   family=Gamma(link ="log"), 
+                   REML =FALSE,
                    dispformula = ~AGE,
                    data=growth_data)
 ```
 ## Model selection
 
 ```{r}
-AIC(model1a, model1a.p2,model1b.p2,  k=6) 
-BIC(model1a, model1a.p2,model1b.p2) 
+AIC(model1a, model1b, model1c,model1b.p2,  model1d, model1e, k=2) 
+BIC(model1a, model1b, model1c,model1b.p2,  model1d, model1e) 
+
+
 ``` 
 
-model1b.p2 has the lowest AIC but the model does not reach convergence, there moving forward model1a.p2 was used. 
+## Final model
+
+```{r}
+model1c <- glmmTMB(MASS ~ poly(as.numeric(scale(AGE_DAYS)), 2, raw=TRUE)*TEMPERATURE + scale(DENSITY) + (1| MALE/CLUTCH_NUMBER/TANK),
+                   family=gaussian(link ="log"), 
+                   REML =TRUE,
+                   dispformula = ~AGE,
+                   data=growth_data)
+```
+
 
 # Model validation {.tabset}
 
 ## DHARMa
 
 ```{r}
-model1b.p2 |> 
+model1c |> 
   simulateResiduals(plot=TRUE)  
 
-model1b.p2 |> testResiduals(plot=T)  
+model1c |> testResiduals(plot=T)  
 ```
 
 ## performance 
-```{r}
-check_model(model1b.p2, detrend =FALSE)
+```{r fig.height=12, fig.width=8}
+check_model(model1c, detrend =FALSE)
 ``` 
 
 ## {-}  
@@ -288,17 +338,9 @@ check_model(model1b.p2, detrend =FALSE)
 # Partial effect plots
 
 ```{r warning=FALSE, message=FALSE}
-model1b.p2 |> ggemmeans(~AGE_DAYS|TEMPERATURE) |> 
+model1c |> ggemmeans(~AGE_DAYS|TEMPERATURE) |> 
   plot() 
 
-model1b.p2 |> ggemmeans(~TEMPERATURE) |> 
-  plot()
-
-model1b.p2 |> ggemmeans(~DENSITY) |> 
-  plot()
-
-model1b.p2 |> ggemmeans(~PARENTAL_DAYS_IN_TREATMENT) |> 
-  plot()
 ``` 
 
 # Model investigation {.tabset}
@@ -306,79 +348,54 @@ model1b.p2 |> ggemmeans(~PARENTAL_DAYS_IN_TREATMENT) |>
 ## Summary
 
 ```{r}
-model1b.p2 |> summary()
+model1c |> summary()
 ```
 
 ## Anova
 
 ```{r}
-model1b.p2 |> Anova()
+model1c |> Anova()
 ```
 
 ## Confint
 
 ```{r}
-model1b.p2 |> confint()
+model1c |> confint()
 ```
 
 # Post-hoc analysis 
 
 ```{r}
-model1b.p2 |> emtrends(var ="AGE_DAYS", type="response") |> summary()
-model1b.p2 |> emtrends(var ="AGE_DAYS", type="response") |> pairs()|> summary(adjust="tukey")
+model1c |> emtrends(var ="AGE_DAYS", type="response") |> summary()
+model1c |> emtrends(var ="AGE_DAYS", type="response") |> pairs()|> summary(adjust="tukey")
 ```
 
-```{r eval=FALSE}
-model1b.p2 |> emtrends(var ="AGE_DAYS", type="response", at = list(AGE_DAYS = c(0, 30, 60, 77.4))) |> pairs()|> summary(adjust="tukey") |> filter(contrast %in% c(
-    "AGE_DAYS0 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS0 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    "AGE_DAYS0 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS0 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",  
-    "AGE_DAYS0 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS0 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    
-    "AGE_DAYS30 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS30 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    "AGE_DAYS30 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS30 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",  
-    "AGE_DAYS30 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS30 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    
-    "AGE_DAYS60 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS60 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    "AGE_DAYS60 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS60 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",  
-    "AGE_DAYS60 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS60 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    
-    "AGE_DAYS77.4 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS77.4 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    "AGE_DAYS77.4 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS77.4 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",  
-    "AGE_DAYS77.4 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS77.4 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623"
-    ))
-        
 
-model1b.p2 |> emtrends(var ="AGE_DAYS", type="response", at = list(AGE_DAYS = c(0, 30, 60, 77.4))) |> pairs() |> confint() |> filter(contrast %in% c(
-    "AGE_DAYS0 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS0 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    "AGE_DAYS0 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS0 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",  
-    "AGE_DAYS0 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS0 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    
-    "AGE_DAYS30 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS30 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    "AGE_DAYS30 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS30 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",  
-    "AGE_DAYS30 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS30 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    
-    "AGE_DAYS60 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS60 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    "AGE_DAYS60 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS60 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",  
-    "AGE_DAYS60 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS60 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    
-    "AGE_DAYS77.4 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS77.4 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",
-    "AGE_DAYS77.4 TEMPERATURE27 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS77.4 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623",  
-    "AGE_DAYS77.4 TEMPERATURE28.5 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623 - AGE_DAYS77.4 TEMPERATURE30 DENSITY20.1754481260185 PARENTAL_DAYS_IN_TREATMENT21.6253847546623"
-    )) 
+```{r}
+tr <- emtrends(
+  model1c,
+  ~ TEMPERATURE | AGE_DAYS,
+  var = "AGE_DAYS",
+  at = list(
+    AGE_DAYS = c(0, 30, 60, 76)
+  )
+)
+
+pairs(tr)
 ```
 
 
 # Summary figure 
 
 ```{r}
-growth <- emmeans(model1b.p2, ~ AGE_DAYS*TEMPERATURE, 
+growth <- emmeans(model1c, ~ AGE_DAYS*TEMPERATURE, type="response",
                  at =list(AGE_DAYS=seq(from =min(growth_data$AGE_DAYS), to =max(growth_data$AGE_DAYS), by=.5)))
 
-growth.df <- as.data.frame(growth)
+growth.df.mass <- as.data.frame(growth)
 
 growth.obs <- drop_na(growth_data, AGE_DAYS, MASS, TEMPERATURE) |> 
-  mutate(Pred =predict(model1b.p2, re.form=NULL, type ='response'), 
-         Resid =residuals(model1b.p2, type ='response'), 
+  mutate(Pred =predict(model1c, re.form=NULL, type ='response'), 
+         Resid =residuals(model1c, type ='response'), 
          Fit =Pred+Resid) 
 
 growth.obs.summarize <-  growth.obs |> 
@@ -396,24 +413,20 @@ growth.obs.summarize <-  growth.obs |>
 
 
 
-growth.plot <- ggplot(data = growth.df, aes(x=AGE_DAYS, y=emmean)) + 
-  stat_smooth(aes(color=TEMPERATURE), 
-              method = "lm", 
-              formula =y~poly(x ,2, raw=TRUE)) + 
+growth.plot.mass <- ggplot(data = growth.df.mass, aes(x=AGE_DAYS, y=response)) + 
+  geom_line(aes(color=TEMPERATURE), linewidth=1.4) +  
   geom_ribbon(aes(ymin=asymp.LCL, ymax=asymp.UCL, fill=TEMPERATURE), alpha=0.3) + 
-  geom_pointrange(data = growth.obs.summarize, aes(x =mean.growth.age, 
-                                                  y =mean.growth, 
-                                                  ymin =mean.growth -sd.growth, 
-                                                  ymax =mean.growth +sd.growth, 
-                                                  color = TEMPERATURE), 
-                  size=1) +  
   scale_color_manual(values = c("#69d7d8","#ff9c56", "#903146")) + 
   scale_fill_manual(values =c("#69d7d8","#ff9c56", "#903146")) +
-  #scale_y_continuous(limits = c(0,30), breaks = seq(0,30,by=5))+
-  xlab("Age (Days)") + 
-  ylab("Offspring mass (g)") + 
-  ggtitle("Offspring growth - Mass") +
-  theme_classic()+theme(legend.position = 'none')
+  scale_y_continuous(limits = c(0,0.6), breaks = seq(0,0.6,by=0.1))+
+  scale_x_continuous(limits =c(0, 77.4), breaks =seq(0, 78, by=10)) +
+  xlab("AGE (d)") + 
+  ylab("OFFSPRING MASS (g)") + 
+  #ggtitle("Offspring growth - Mass") +
+  theme_classic()+  
+  theme(legend.position = "inside",
+    legend.position.inside =  c(.1,.85), 
+    legend.background = element_rect(color ="black")); growth.plot.mass
 ```
 
 ```{r}
@@ -455,131 +468,13 @@ layout <- "
 AAAAA
 BBCCC
 "
-growth.plot + hatch.plot + growth.plot2 + plot_layout(design = layout)
+growth.plot.mass + hatch.plot + growth.plot2 + plot_layout(design = layout)
 
-growthrate_mass <- growth.plot + hatch.plot + growth.plot2 + plot_layout(design = layout)
+growthrate_mass <- growth.plot.mass + hatch.plot + growth.plot2 + plot_layout(design = layout)
 ```
 
 ```{r echo =TRUE, eval =FALSE}
-pdf("../../Figure_files/SF05.growthrate_mass-fixed.pdf", growth.plot, width=12, height =10)
+pdf("../../Figure_files/growthrate_mass.pdf", growth.plot, width=12, height =10)
 growthrate_mass
 dev.off()
-```
-
-# Coefficient of variance [within-pair-variance]
-
-```{r}
-cv_within <- growth.obs |> 
-  group_by(MALE, AGE) |> 
-  mutate(mean_value =mean(Fit), 
-         sd_value =sd(Fit), 
-         CV =(sd_value/mean_value) * 100) |>
-  ungroup() |> 
-  select(-c("Pred","Fit","Resid")) |> 
-  distinct(MALE,AGE, .keep_all=TRUE)  
-
-cv_among <- cv_within |> 
-  group_by(TEMPERATURE, AGE) |> 
-  mutate(mean_among =mean(CV), 
-         sd_among =sd(CV), 
-         cv_among =(sd_among/mean_among)*100) |> 
-  ungroup() |> 
-  distinct(cv_among, .keep_all = T) |> 
-  arrange(TEMPERATURE) |> 
-  select(c("TEMPERATURE","AGE","mean_among","sd_among","cv_among"))
-cv_among
-```
-
-## model comparisons
-```{r}
-within_var <- lm(CV ~ AGE_DAYS*TEMPERATURE, 
-                 data=cv_within) 
-
-within_var.p2 <- lm(CV ~ poly(AGE_DAYS, 2, raw=TRUE)*TEMPERATURE, 
-data =cv_within)
-
-AICc(within_var, within_var.p2, k=3)
-```
-
-# model validation {.tabset} 
-
-## DHARMa
-
-```{r}
-within_var.p2 |> 
-  simulateResiduals(plot=TRUE)  
-
-within_var.p2 |> testResiduals(plot=T)  
-```
-
-## performance 
-```{r}
-check_model(within_var.p2, detrend =FALSE)
-``` 
-
-## {-}
-
-# model investigation
-```{r}
-summary(within_var.p2)
-Anova(within_var.p2)
-```
-
-# partial plots
-
-```{r warning=FALSE, message=FALSE}
-within_var.p2 |> ggemmeans(~AGE_DAYS|TEMPERATURE) |> 
-  plot() 
-
-within_var.p2 |> ggemmeans(~TEMPERATURE) |> 
-  plot()
-
-within_var.p2 |> ggemmeans(~AGE_DAYS) |> 
-  plot()
-
-```
-
-# summary figure 
-
-```{r fig.width=8, fig.height=6}
-cv_within.summarize <-  cv_within |> 
-  group_by(TEMPERATURE, AGE) |> 
-  summarise(mean.cv =mean(CV, na.rm=TRUE), 
-            mean.cv.age =mean(AGE_DAYS, na.rm = TRUE), 
-            sd.cv =sd(CV, na.rm =TRUE), 
-            n.cv = n()) |> 
-  mutate(se.cv = sd.cv / sqrt(n.cv), 
-         lower.ci.cv =mean.cv - qt(1-(0.05/2), n.cv -1) * se.cv, 
-         upper.ci.cv =mean.cv + qt(1-(0.05/2), n.cv -1) * se.cv) |> 
-  ungroup() |> 
-  mutate(mean.cv.age =case_when(AGE =="2.5months" ~ 77.40, 
-                                    TRUE ~ mean.cv.age)) 
-
-cv_within <- cv_within |> 
-  mutate(AGE_DAYS =case_when(AGE =="2.5months" ~ 77.40, 
-                                    TRUE ~ AGE_DAYS))
-
-
-cv.plot <- ggplot(cv_within.summarize, aes(x=AGE, y=mean.cv, color = TEMPERATURE)) + 
-  geom_jitter(data =cv_within, aes(x=AGE, y=CV), 
-              width=0.1, 
-              alpha=0.3, 
-              size =2)+
-  geom_pointrange(aes(x =AGE, 
-                      y =mean.cv, 
-                      ymin =lower.ci.cv, 
-                      ymax =upper.ci.cv, 
-                      color = TEMPERATURE), 
-                  size=1.25) +  
-  geom_point(data=cv_among, aes(x=AGE, y=cv_among, color="Among CV"),
-             shape =15, 
-             size =4, 
-             show.legend = TRUE) +
-  scale_color_manual(values = c("27"="#69d7d8","28.5"="#ff9c56", "30"="#903146","Among CV"="black")) + 
-  scale_fill_manual(values =c("27"="#69d7d8","28.5"="#ff9c56", "30"="#903146","Among CV"="black")) +
-  ylab("COEFFICIENT OF VARIATION") +
-  facet_wrap(~TEMPERATURE) +
-  theme_bw() + 
-  theme(axis.text.x =element_text(angle=90, vjust=-0 ), 
-        legend.position = "right"); cv.plot
 ```
