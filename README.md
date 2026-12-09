@@ -16,65 +16,69 @@ Understanding species responses to climate change is inherently complex as organ
 
 # Repo outline
 
-This repository contains several folders related to the data analysis involved in the manuscript titled "Warming temperatures lead to a faster pace-of-life strategy and reduced heritability in early life stages of a coral reef damselfish". 
+This repository contains several folders related to the data analysis involved in the manuscript titled "Warming temperatures lead to a faster pace-of-life strategy and reduced heritability in early life stages of a coral reef damselfish".
 
 
 
-**Note: Raw data files for oxygen uptake are not included in this repository, however, they are available upon request (Elliott Schmidt: elliott.schmidt@my.jcu.edu.au).** 
+**Note: Raw data files for oxygen uptake are not included in this repository, however, they are available upon request (Elliott Schmidt: elliott.schmidt@my.jcu.edu.au).**
 
 
 
-**01.Data\_cleaning**. This data file contains an app that was used to visualise oxygen uptake values for outliers among offspring used in this experiment. If a data point was suspected of being an outlier, the processed used for the extraction of oxygen uptake data point from the raw data was examined and doubled checked for potential errors. 
+**01.Data\_cleaning**. This data file contains an app that was used to visualise oxygen uptake values for outliers among offspring used in this experiment. If a data point was suspected of being an outlier, the processed used for the extraction of oxygen uptake data point from the raw data was examined and doubled checked for potential errors.
 
 
 
-**02.Data\_analysis.** This file contains all data analysis. Scripts are provided for all metrics in .html and .Rmd formats. The Repository is structured as: 
-
-02.Data\_analysis 
-
-&#x20; |
-
-&#x20; |\_02A.MaternalEffectsAndReproduction 
-
-&#x20; |\_02B.StandardLength 
-
-&#x20; |\_02C.GrowthRate 
-
-&#x20; |\_02D.Mass 
-
-&#x20; |\_02E.OxygenUptake 
+**02.Data\_analysis.** This file contains all data analysis. Scripts are provided for all metrics in .html and .Rmd formats. The Repository is structured as:
 
 
 
-**Figure\_files.** Contains files for figures used within the manuscript. 
+```text
+
+02.Data\_analysis/
+
+├── 02A.MaternalEffectsAndReproduction/
+
+├── 02B.StandardLength/
+
+├── 02C.GrowthRate/
+
+├── 02D.Mass/
+
+└── 02E.OxygenUptake/
+
+```
 
 
 
-**Markdown\_files\_adults.** Contains .html files for the extraction of oxygen uptakes rates from raw data for all adult individuals. 
+**Figure\_files.** Contains files for figures used within the manuscript.
 
 
 
-**markdown\_files\_juveniles.** Contains .html files for the extraction of oxygen uptake rates from raw data for all adult individuals. 
+**Markdown\_files\_adults.** Contains .html files for the extraction of oxygen uptakes rates from raw data for all adult individuals.
 
 
 
-**Table\_files.** Contains files for all tables using in the manuscript.  
+**markdown\_files\_juveniles.** Contains .html files for the extraction of oxygen uptake rates from raw data for all adult individuals.
 
 
 
-**import\_data.** Contains all data files necessary to run .Rmd scripts contained in the 02.Data\_analysis folder. 
+**Table\_files.** Contains files for all tables using in the manuscript.
 
 
 
-**Resp\_results\_adults.csv.** Contains final oxygen uptake output for all adults \[uncleaned]. Note in the import\_data folder there is a file called resp\_results\_adults2.csv <-- this file has been cleaned where individuals with poor oxygen uptake results had values replaced with 'NA".  
+**import\_data.** Contains all data files necessary to run .Rmd scripts contained in the 02.Data\_analysis folder.
 
 
 
-**resp\_results\_juveniles.csv**. Contains final oxygen uptake output for all juveniles \[cleaned]. This final has a copy in the import\_data folder. 
+**Resp\_results\_adults.csv.** Contains final oxygen uptake output for all adults \[uncleaned]. Note in the import\_data folder there is a file called resp\_results\_adults2.csv <-- this file has been cleaned where individuals with poor oxygen uptake results had values replaced with 'NA".
 
 
 
-**NOTE:** All .Rmd and .html should be void of identifying information. 
+**resp\_results\_juveniles.csv**. Contains final oxygen uptake output for all juveniles \[cleaned]. This final has a copy in the import\_data folder.
+
+
+
+**NOTE:** All .Rmd and .html should be void of identifying information.
 
 
 
