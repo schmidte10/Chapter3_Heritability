@@ -20,7 +20,7 @@ This repository contains several folders related to the data analysis involved i
 
 
 
-**Note: Raw data files for oxygen uptake are not included in this repository, however, they are available upon request (Elliott Schmidt: elliott.schmidt@my.jcu.edu.au).**
+**Note: Raw data files for oxygen uptake are not included in this repository, however, they are available upon request (contact information provided after review process).**
 
 
 
