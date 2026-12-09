@@ -34,7 +34,7 @@ This repository contains several folders related to the data analysis involved i
 
 ```text
 
-02.Data\_analysis/
+02.Data_analysis/
 
 ├── 02A.MaternalEffectsAndReproduction/
 
